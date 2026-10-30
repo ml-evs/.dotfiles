@@ -21,10 +21,15 @@ Personal dotfiles for Matthew Evans on Manjaro Linux. The repo lives at
   reader on sway.
 - **Idle / suspend**: hypridle (still via the legacy-named `swayidle.service`
   unit). 2.5 min → dim, 5 min → lock, 6 min → DPMS off, 2 h → suspend
-  (`scripts/idle-suspend` defers until SSH ptys are also 2 h idle, since
-  hypridle only sees local Wayland input). Config started from Hyprland's
-  example: use `swaymsg 'output * power off|on'`, never `hyprctl` (absent).
-  Lid handling owned by xfce4-power-manager when running.
+  on battery, 12 h on AC (`scripts/idle-suspend` also defers until SSH ptys
+  are that idle, since hypridle only sees local Wayland input). Config
+  started from Hyprland's example: use `swaymsg 'output * power off|on'`,
+  never `hyprctl` (absent). xfce4-power-manager isn't normally running, so
+  logind owns the lid: `/etc/systemd/logind.conf` sets
+  `HandleLidSwitchExternalPower=ignore` (untracked system file), so a closed
+  lid on AC falls through to the 12 h idle path. Without it, the ultrawide
+  dropping off in DPMS standby flips logind from "docked" (ignore) to
+  "external power" (suspend default) a few minutes after screens-off.
 - **Outputs**: kanshi with `home` / `docked` / `laptop` profiles. Auto-switches
   on real hotplug; `XF86Display` key manually toggles for the KVM case.
 - **Wallpaper**: swaybg via `output * bg`, single image. Image is non-ultrawide
