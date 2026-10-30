@@ -13,7 +13,7 @@
 # An account with nothing fresh shows 0%.
 set -uo pipefail
 
-code_dirs=(~/.claude ~/.claude-cam)
+code_dirs=(~/.claude)
 desktop_dirs=(~/.config/Claude ~/.config/Claude-cam)
 
 now_ms=$(($(date +%s) * 1000))
