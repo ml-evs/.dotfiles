@@ -86,7 +86,7 @@ save_to_clipboard = false
 semantic_escape_chars = ",│`|:\"' ()[]{}<>"
 
 [window]
-opacity = 0.8
+opacity = 0.9
 dynamic_padding = false
 
 [window.dimensions]
@@ -99,4 +99,4 @@ y = 10
 
 [general]
 live_config_reload = true
-import = ["~/.config/alacritty/cyberdream.toml"]
+import = ["~/.config/alacritty/themes/themes/tokyo-night.toml"]

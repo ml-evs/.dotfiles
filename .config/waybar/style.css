@@ -1,9 +1,24 @@
-/* Polybar-flavoured waybar */
+/* Polybar-flavoured waybar, Tokyo Night palette (matches alacritty) */
+
+@define-color bg       #1a1b26;
+@define-color fg       #a9b1d6;
+@define-color fg-dim   #787c99;
+@define-color fg-hi    #c0caf5;
+@define-color border   #444b6a;
+@define-color red      #f7768e;
+@define-color orange   #ff9e64;
+@define-color yellow   #e0af68;
+@define-color green    #9ece6a;
+@define-color green-hi #b9f27c;
+@define-color teal     #449dab;
+@define-color cyan     #0db9d7;
+@define-color blue     #7aa2f7;
+@define-color magenta  #bb9af7;
 
 * {
     padding: 0;
     margin: 0;
-    color: #D8D8D8;
+    color: @fg;
     border: none;
     border-radius: 0;
     font-family: 'IosevkaTerm Nerd Font', 'Symbols Nerd Font', monospace;
@@ -13,8 +28,8 @@
 }
 
 window#waybar {
-    background-color: rgba(22, 24, 26, 0.85);  /* #16181a @ ~85% */
-    color: #D8D8D8;
+    background-color: alpha(@bg, 0.85);
+    color: @fg;
     min-height: 42px;
     transition-property: background-color;
     transition-duration: .3s;
@@ -23,7 +38,7 @@ window#waybar {
 window#waybar.hidden { opacity: 0.2; }
 window#waybar.empty  { background-color: transparent; }
 
-/* Workspaces — polybar's i3 module: small index, focused underlined in primary */
+/* Workspaces — polybar's i3 module: small index, focused underlined */
 #workspaces {
     margin: 0 4px;
 }
@@ -31,7 +46,7 @@ window#waybar.empty  { background-color: transparent; }
 #workspaces button {
     padding: 0 8px;
     margin: 4px 1px;
-    color: #D8D8D8;
+    color: @fg-dim;
     background: transparent;
     border-bottom: 2px solid transparent;
 }
@@ -39,29 +54,34 @@ window#waybar.empty  { background-color: transparent; }
 #workspaces button:hover {
     background: transparent;
     box-shadow: inherit;
-    border-bottom: 2px solid #D8D8D8;
+    color: @fg;
+    border-bottom: 2px solid @border;
 }
 
 #workspaces button.visible {
-    border-bottom: 2px solid #ffb52a;  /* polybar primary */
+    color: @fg;
+    border-bottom: 2px solid @magenta;
 }
 
 #workspaces button.focused {
-    border-bottom: 2px solid #ffb52a;
+    color: @fg-hi;
+    border-bottom: 2px solid @blue;
 }
 
 #workspaces button.urgent {
-    color: #ff6e5e;                   /* polybar alert */
-    border-bottom: 2px solid #ff6e5e;
+    color: @red;
+    border-bottom: 2px solid @red;
 }
 
 #mode {
-    color: #ffb52a;
+    color: @magenta;
     padding: 0 8px;
 }
 
 /* Module spacing */
 #custom-info-docker,
+#custom-claude,
+#custom-claude-sessions,
 #custom-mpris,
 #custom-tex,
 #custom-tw,
@@ -69,7 +89,7 @@ window#waybar.empty  { background-color: transparent; }
 #disk,
 #memory,
 #cpu,
-#network,
+#custom-net,
 #temperature,
 #clock,
 #battery,
@@ -83,20 +103,46 @@ window#waybar.empty  { background-color: transparent; }
     padding: 0 6px;
 }
 
-/* Accents matching polybar */
-#custom-info-docker { color: #1d76ed; }   /* docker blue */
-#custom-mpris       { color: #D8D8D8; }
-#custom-tex         { color: #D8D8D8; }
-#custom-tw          { color: #ffb52a; }
+/* Indicators are near-white by default; colour only signals state */
+#custom-mpris,
+#custom-tex,
+#custom-tw,
+#custom-net,
+#idle_inhibitor,
+#custom-info-docker,
+#custom-claude,
+#custom-claude-sessions,
+#pulseaudio,
+#disk,
+#memory,
+#cpu,
+#temperature,
+#clock,
+#battery               { color: @fg-hi; }
+
+#idle_inhibitor.activated { color: @yellow; }
+#pulseaudio.muted      { color: @fg-dim; }
+#custom-claude-sessions.waiting { color: @yellow; }
 
 /* States — text colour only, no background fills */
+#custom-claude.warning,
 #cpu.warning,
 #memory.warning,
-#temperature.critical,
-#battery.warning           { color: #ffb52a; }
+#disk.warning,
+#temperature.warning,
+#battery.warning           { color: @yellow; }
 
-#battery.critical          { color: #ff6e5e; }
-#battery.charging          { color: #b8bb26; }
+#custom-claude.critical,
+#cpu.critical,
+#memory.critical,
+#disk.critical,
+#temperature.critical,
+#battery.critical          { color: @red; }
+
+/* Plugged in beats low-charge warnings */
+#battery.plugged,
+#battery.full          { color: @fg-hi; }
+#battery.charging      { color: @green; }
 
 /* ---------------------------------------------------------------
  * Tray context menus (nm-applet, Slack, Nextcloud, ...).
@@ -105,25 +151,25 @@ window#waybar.empty  { background-color: transparent; }
  * and separators/checkboxes invisible. Restore them explicitly.
  * --------------------------------------------------------------- */
 menu {
-    background-color: #16181a;
-    color: #d8d8d8;
+    background-color: @bg;
+    color: @fg;
     padding: 4px 0;
-    border: 1px solid rgba(213, 196, 161, 0.3);
+    border: 1px solid @border;
 }
 
 menuitem {
     padding: 6px 14px;
     min-height: 24px;
-    color: #d8d8d8;
+    color: @fg;
 }
 
 menuitem:hover, menuitem:focus, menuitem:selected {
-    background-color: rgba(186, 139, 175, 0.4);
-    color: #ffffff;
+    background-color: alpha(@magenta, 0.3);
+    color: @fg-hi;
 }
 
 menuitem:disabled {
-    color: rgba(216, 216, 216, 0.4);
+    color: alpha(@fg, 0.4);
 }
 
 menuitem check, menuitem radio,
@@ -131,17 +177,17 @@ menuitem check:checked, menuitem radio:checked {
     min-width: 14px;
     min-height: 14px;
     margin-right: 8px;
-    border: 1px solid rgba(213, 196, 161, 0.6);
+    border: 1px solid @fg-dim;
     background-color: transparent;
 }
 
 menuitem check:checked, menuitem radio:checked {
-    background-color: #ffb52a;
+    background-color: @blue;
 }
 
 menu separator {
     min-height: 1px;
-    background-color: rgba(213, 196, 161, 0.25);
+    background-color: @border;
     margin: 4px 6px;
 }
 

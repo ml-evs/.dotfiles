@@ -13,14 +13,15 @@
         "custom/tw"
     ],
     "modules-right": [
+        "custom/claude",
+        "custom/claude-sessions",
+        "custom/net",
         "idle_inhibitor",
         "custom/info-docker",
-        "backlight",
         "pulseaudio",
         "disk",
         "memory",
         "cpu",
-        "network",
         "temperature",
         "clock",
         "battery",
@@ -52,7 +53,8 @@
         "tooltip": false,
         "format": " {usage:>3}%",
         "states": {
-            "warning": 90
+            "warning": 70,
+            "critical": 90
         },
         "on-click": "gnome-system-monitor"
     },
@@ -61,7 +63,8 @@
         "tooltip": false,
         "format": "󰍛 {avail:0.1f}G",
         "states": {
-            "warning": 80
+            "warning": 80,
+            "critical": 90
         },
         "on-click": "gnome-system-monitor"
     },
@@ -69,6 +72,10 @@
         "interval": 30,
         "format": " {free}",
         "path": "/",
+        "states": {
+            "warning": 85,
+            "critical": 95
+        },
         "tooltip": false,
         "on-click": "alacritty -e ncdu"
     },
@@ -76,43 +83,43 @@
         "hwmon-path-abs": "/sys/bus/pci/drivers/k10temp/0000:00:18.3/hwmon",
         "input-filename": "temp1_input",
         "critical-threshold": 90,
+        "states": {
+            "warning": 75
+        },
         "interval": 5,
         "tooltip": false,
         "format": " {temperatureC}°C",
         "format-critical": " {temperatureC}°C"
     },
-    "network": {
+    "custom/net": {
+        "exec": "~/.dotfiles/scripts/net-status",
         "interval": 3,
         "tooltip": false,
-        "format-wifi": "  {essid}",
-        "format-ethernet": " {ipaddr}",
-        "format-disconnected": "",
         "on-click": "alacritty -e nmtui"
     },
-    "backlight": {
-        "device": "amdgpu_bl1",
-        "format": "{icon} {percent}%",
-        "format-icons": [
-            "󰃛",
-            "󰃜",
-            "󰃝",
-            "󰃞",
-            "󰃟",
-            "󰃠",
-            "󰃡",
-            "󰃢"
-        ],
-        "tooltip": false,
-        "on-scroll-up": "brightnessctl -d amdgpu_bl1 set +5%",
-        "on-scroll-down": "brightnessctl -d amdgpu_bl1 set 5%-"
-    },
     "pulseaudio": {
-        "tooltip": false,
-        "scroll-step": 1,
-        "format": " {volume}%",
-        "format-bluetooth": " {volume}%",
+        "tooltip-format": "{volume}%",
+        "scroll-step": 10,
+        "max-volume": 100,
+        "format": "{icon}",
+        "format-bluetooth": "{icon}",
         "format-muted": "󰝟",
-        "on-click": "pavucontrol"
+        "format-icons": {
+            "default": [
+                "󰝟",
+                "󰕿",
+                "󰕿",
+                "󰕿",
+                "󰖀",
+                "󰖀",
+                "󰖀",
+                "󰕾",
+                "󰕾",
+                "󰕾"
+            ]
+        },
+        "on-click": "pactl set-sink-mute @DEFAULT_SINK@ toggle",
+        "on-click-right": "pavucontrol"
     },
     "battery": {
         "bat": "BAT0",
@@ -124,7 +131,8 @@
         },
         "format": "{icon} {capacity}%",
         "format-charging": " {capacity}%",
-        "format-full": " {capacity}%",
+        "format-plugged": "󰚥 {capacity}%",
+        "format-full": "󰚥 {capacity}%",
         "format-icons": [
             "",
             "",
@@ -148,6 +156,20 @@
         "interval": 60,
         "format": "󰡨 {}",
         "tooltip": false
+    },
+    "custom/claude-sessions": {
+        "exec": "~/.dotfiles/scripts/claude-sessions",
+        "return-type": "json",
+        "interval": 30,
+        "signal": 10
+    },
+    "custom/claude": {
+        "exec": "~/.dotfiles/scripts/claude-usage",
+        "return-type": "json",
+        "interval": 300,
+        "format": "<span foreground='#d97757'>󰛄</span> {} <span foreground='#d97757'>󰛄</span>",
+        "on-click": "pkill -RTMIN+9 waybar",
+        "signal": 9
     },
     "custom/mpris": {
         "exec": "~/.i3/scripts/player-mpris-tail.py -f '{icon} {:artist:t30:{artist}:}{:artist: - :}{:t30:{title}:}'",
