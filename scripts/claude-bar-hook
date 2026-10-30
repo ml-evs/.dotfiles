@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Feeds Claude Code CLI sessions into waybar. Wired up in ~/.claude/settings.json:
+#   claude-bar-hook status  - as the statusLine command: caches the session's plan usage
+#                             (rate_limits) for scripts/claude-usage, per config dir/account
+#   claude-bar-hook event   - as a hook on session events: records whether each session is
+#                             working, waiting on a prompt, or done, for scripts/claude-sessions
+set -uo pipefail
+
+input=$(cat)
+now=$(date +%s)
+
+case ${1:-} in
+status)
+    dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+    # The default dir keeps its account metadata in ~/.claude.json, others inside the dir
+    meta=$dir/.claude.json
+    [[ $dir == "$HOME/.claude" ]] && meta=~/.claude.json
+    cache=~/.cache/claude-bar/usage
+    mkdir -p "$cache"
+    # No leading dot (~/.claude -> claude.json), or the reader's glob skips it
+    name=$(basename "$dir")
+    out=$cache/${name#.}.json
+    row=$(jq -c --argjson now "$now" --slurpfile meta "$meta" '
+        .rate_limits | select(. != null and (.five_hour or .seven_day))
+        | {org: $meta[0].oauthAccount.organizationUuid, label: $meta[0].oauthAccount.emailAddress,
+           t: ($now * 1000), fh: .five_hour.used_percentage, sd: .seven_day.used_percentage,
+           fr: .five_hour.resets_at, sr: .seven_day.resets_at}' <<<"$input" 2>/dev/null) || exit 0
+    [[ -n $row ]] || exit 0
+    old=$(jq -c '[.fh, .sd] | map(floor? // .)' "$out" 2>/dev/null)
+    echo "$row" >"$out"
+    # Only poke waybar when the displayed numbers change; this runs on every message
+    [[ $(jq -c '[.fh, .sd] | map(floor? // .)' <<<"$row") != "$old" ]] && pkill -RTMIN+9 waybar
+    ;;
+event)
+    dir=${XDG_RUNTIME_DIR:-/tmp}/claude-bar/sessions
+    mkdir -p "$dir"
+    id=$(jq -r '.session_id // empty' <<<"$input")
+    [[ -n $id ]] || exit 0
+    event=$(jq -r '.hook_event_name // empty' <<<"$input")
+    case $event in
+    SessionEnd)
+        rm -f "$dir/$id.json"
+        pkill -RTMIN+10 waybar
+        exit 0
+        ;;
+    SessionStart | Stop) state=done ;;
+    UserPromptSubmit | PostToolUse) state=working ;;
+    Notification)
+        # idle_prompt is the "still there?" nudge after a finished turn, not a question
+        [[ $(jq -r '.notification_type // empty' <<<"$input") == idle_prompt ]] && exit 0
+        state=waiting
+        ;;
+    *) exit 0 ;;
+    esac
+    # The claude process, so scripts/claude-sessions can drop sessions that died without SessionEnd
+    pid=$$
+    while [[ $pid -gt 1 && $(ps -o comm= -p "$pid") != claude ]]; do
+        pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+    done
+    old=$(jq -r '.state // empty' "$dir/$id.json" 2>/dev/null)
+    jq -nc --arg state "$state" --arg cwd "$(jq -r '.cwd // empty' <<<"$input")" \
+        --argjson t "$now" --argjson pid "$pid" \
+        '{$state, $cwd, $t, $pid}' >"$dir/$id.json"
+    [[ $state != "$old" ]] && pkill -RTMIN+10 waybar
+    ;;
+esac
+exit 0

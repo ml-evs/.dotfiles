@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Waybar module: Claude plan usage for the current 5-hour session, per account.
+#
+# Two kinds of source, merged per organisation (the freshest reading wins):
+#  - Claude Code config dirs: the OAuth token Claude Code keeps in
+#    <dir>/.credentials.json is used to query the usage API live. Claude Code
+#    refreshes the token, we only read; an expired one gives no live reading.
+#  - Claude Desktop profiles (claude-desktop-extra makes ~/.config/Claude-<name>):
+#    the app samples usage into plan-usage-history.json every ~15 min while it
+#    runs. A sample older than the 5 h window means the session has reset.
+#  - Claude Code statusline caches: scripts/claude-bar-hook, as the statusLine
+#    command, writes each running session's rate_limits to ~/.cache/claude-bar/usage.
+# An account with nothing fresh shows 0%.
+set -uo pipefail
+
+code_dirs=(~/.claude ~/.claude-cam)
+desktop_dirs=(~/.config/Claude ~/.config/Claude-cam)
+
+now_ms=$(($(date +%s) * 1000))
+rows=()
+i=0
+for dir in "${code_dirs[@]}"; do
+    i=$((i + 1))
+    # The default dir keeps its account metadata in ~/.claude.json, others inside the dir
+    meta=$dir/.claude.json
+    [[ $dir == ~/.claude ]] && meta=~/.claude.json
+    acct=$(jq -c '.oauthAccount | {org: .organizationUuid, label: .emailAddress}' "$meta" 2>/dev/null) || continue
+    [[ $acct == *'"org":"'* ]] || continue
+
+    # A running session's statusline reading under 10 min old beats polling the API,
+    # which rate-limits (429) if hit too often
+    name=$(basename "$dir")
+    jq -e --argjson now "$now_ms" '$now - .t < 600000' ~/.cache/claude-bar/usage/"${name#.}".json \
+        >/dev/null 2>&1 && continue
+
+    resp=null
+    tok=$(jq -r --argjson now "$now_ms" \
+        '.claudeAiOauth | select(.expiresAt > $now) | .accessToken // empty' \
+        "$dir/.credentials.json" 2>/dev/null)
+    if [[ -n $tok ]]; then
+        resp=$(curl -sf -m 10 https://api.anthropic.com/api/oauth/usage \
+            -H "Authorization: Bearer $tok" \
+            -H "anthropic-beta: oauth-2025-04-20") || resp=null
+    fi
+    row=$(jq -c --argjson acct "$acct" --argjson i "$i" --argjson now "$now_ms" '
+        $acct + {src: $i} + if . == null then {t: 0} else {
+            t: $now, fh: .five_hour.utilization, sd: .seven_day.utilization,
+            fr: .five_hour.resets_at, sr: .seven_day.resets_at
+        } end' <<<"$resp" 2>/dev/null) && rows+=("$row")
+done
+
+for dir in "${desktop_dirs[@]}"; do
+    i=$((i + 1))
+    [[ -r $dir/plan-usage-history.json ]] || continue
+    # Latest sample per org; a profile can hold samples from accounts it was once signed into
+    while IFS= read -r row; do rows+=("$row"); done < <(jq -c --arg label "$(basename "$dir")" --argjson i "$i" '
+        .samples | group_by(.org)[] | max_by(.t)
+        | {org, label: $label, src: $i, t, fh: .u.fh, sd: .u.sd}' "$dir/plan-usage-history.json" 2>/dev/null)
+done
+
+for f in ~/.cache/claude-bar/usage/*.json; do
+    [[ -e $f ]] || continue
+    i=$((i + 1))
+    row=$(jq -c --argjson i "$i" '. + {src: $i} | select(.org != null)' "$f" 2>/dev/null) && [[ -n $row ]] && rows+=("$row")
+done
+
+printf '%s\n' "${rows[@]}" | jq -sc --argjson now "$now_ms" '
+    def hhmm: if . == null then null elif type == "number" then localtime | strftime("%a %H:%M") else sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601 | localtime | strftime("%a %H:%M") end;
+    def at(ms): ms / 1000 | localtime | strftime("%a %H:%M");
+    def pct(v; t; window_ms): if t == 0 or $now - t > window_ms then 0 else (v // 0 | floor) end;
+    group_by(.org)
+    | map(
+        # Freshest reading, but label with an email from Claude Code where we have one
+        (max_by(.t)) + {
+            src: (map(.src) | min),
+            label: ((map(select(.label | test("@"))) | first | .label) // (max_by(.t) | .label))
+        }
+        | . + {pct: pct(.fh; .t; 5 * 3600000), week: pct(.sd; .t; 7 * 86400000)})
+    | sort_by(.src) as $accts
+    | ($accts | map(.pct) | max // 0) as $worst
+    | {
+        text: (if $accts == [] then "0%" else $accts | map("\(.pct)%") | join(" · ") end),
+        percentage: $worst,
+        class: (if $worst >= 90 then "critical" elif $worst >= 75 then "warning" else "normal" end),
+        tooltip: ($accts | map(
+            if .t == 0 then "\(.label): not logged in"
+            else "\(.label)"
+                + "\n  Session: \(.pct)%" + (if .fr then " (resets \(.fr | hhmm))" else "" end)
+                + "\n  Weekly: \(.week)%" + (if .sr then " (resets \(.sr | hhmm))" else "" end)
+                + (if .fr == null then "\n  as of \(at(.t)) (desktop app)" else "" end)
+            end) | join("\n"))
+      }
+'
