@@ -1,0 +1,154 @@
+{
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
+  "model": "opus",
+  "permissions": {
+    "allow": [
+      "Bash(ls *)",
+      "Bash(find *)",
+      "Bash(cat *)",
+      "Bash(file *)",
+      "Bash(tree *)",
+      "Bash(mkdir *)",
+      "Bash(uv *)",
+      "Bash(python *)",
+      "Bash(python3 *)",
+      "Bash(.venv/bin/pytest *)",
+      "Bash(make *)",
+      "Bash(yarn lint *)",
+      "Bash(git add *)",
+      "Bash(gh run list *)",
+      "Bash(gh run view *)",
+      "Bash(gh pr list *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr checks *)",
+      "Bash(gh pr diff *)",
+      "Bash(gh issue view *)",
+      "Bash(gh api*)",
+      "WebFetch(domain:docs.ansible.com)",
+      "WebFetch(domain:galaxy.ansible.com)"
+    ]
+  },
+  "sandbox": {
+    "filesystem": {
+      "denyRead": [
+        "~"
+      ],
+      "allowRead": [
+        "~/.cargo/bin",
+        "~/.claude/shell-snapshots",
+        "~/.config/git",
+        "~/.config/uv",
+        "~/.dotfiles/.gitconfig",
+        "~/.dotfiles/.gitignore",
+        "~/.dotfiles/.pip",
+        "~/.gitconfig",
+        "~/.gitignore",
+        "~/.local/bin",
+        "~/.local/share/claude",
+        "~/.local/share/uv",
+        "~/.nvm",
+        "~/.pip",
+        "~/.yarn"
+      ]
+    }
+  },
+  "env": {
+    "UV_CACHE_DIR": "/tmp/claude-1000/cache/uv",
+    "npm_config_cache": "/tmp/claude-1000/cache/npm",
+    "YARN_CACHE_FOLDER": "/tmp/claude-1000/cache/yarn",
+    "PRE_COMMIT_HOME": "/tmp/claude-1000/cache/pre-commit",
+    "GIT_CONFIG_GLOBAL": "/home/mevans/.dotfiles/.gitconfig"
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/notify-stop.sh"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.dotfiles/scripts/claude-bar-hook event"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.dotfiles/scripts/claude-bar-hook event"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.dotfiles/scripts/claude-bar-hook event"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.dotfiles/scripts/claude-bar-hook event"
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.dotfiles/scripts/claude-bar-hook event"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.dotfiles/scripts/claude-bar-hook event"
+          }
+        ]
+      }
+    ]
+  },
+  "effortLevel": "medium",
+  "tui": "fullscreen",
+  "voice": {
+    "enabled": true,
+    "mode": "hold",
+    "autoSubmit": true
+  },
+  "theme": "auto",
+  "editorMode": "normal",
+  "preferredNotifChannel": "notifications_disabled",
+  "switchModelsOnFlag": true,
+  "autoContinueAtUsageLimit": false,
+  "autoScrollEnabled": true,
+  "agentPushNotifEnabled": true,
+  "voiceEnabled": true,
+  "statusLine": {
+    "type": "command",
+    "command": "~/.dotfiles/scripts/claude-bar-hook status"
+  }
+}

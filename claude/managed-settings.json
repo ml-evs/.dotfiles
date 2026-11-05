@@ -4,6 +4,7 @@
     "deny": [
       "Edit(~/.claude/settings.json)",
       "Edit(~/.claude/settings.local.json)",
+      "Edit(~/.dotfiles/claude/settings.json)",
       "Edit(~/.claude/hooks/**)",
       "Edit(**/.claude/settings.json)",
       "Edit(**/.claude/settings.local.json)",
@@ -71,7 +72,7 @@
     "enabled": true,
     "failIfUnavailable": true,
     "allowUnsandboxedCommands": false,
-    "autoAllowBashIfSandboxed": false,
+    "autoAllowBashIfSandboxed": true,
     "excludedCommands": [
       "gh *",
       "docker *"
@@ -82,6 +83,7 @@
       "allowedDomains": [
         "github.com",
         "*.githubusercontent.com",
+        "wikis.ch.cam.ac.uk",
         "pypi.org",
         "files.pythonhosted.org",
         "registry.npmjs.org",
