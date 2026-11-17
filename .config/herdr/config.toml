@@ -1,0 +1,75 @@
+# herdr config: keybindings follow .tmux.conf. Full defaults: `herdr --default-config`
+# Apply changes with `herdr server reload-config` (or prefix+r).
+# herdr's settings screen (prefix+s) writes here too, through the ~/.config/herdr symlink.
+
+onboarding = false
+
+[keys]
+# screen-style prefix, as in tmux; pressing it twice sends a literal ctrl+a
+prefix = "ctrl+a"
+
+# split panes using | and - (side by side / stacked); herdr's v also still works
+split_vertical = ["prefix+|", "prefix+v"]
+split_horizontal = "prefix+minus"
+
+# r reloads config as in tmux; resize mode moves to R
+reload_config = "prefix+r"
+resize_mode = "prefix+shift+r"
+
+# tmux defaults for the rest, alongside herdr's own
+detach = "prefix+d"
+rename_tab = ["prefix+comma", "prefix+shift+t"]
+close_tab = ["prefix+ampersand", "prefix+shift+x"]
+last_pane = "prefix+semicolon"
+
+# Pane movement as in tmux: arrows (and hjkl) focus, o cycles, C-arrows resize, [ copy mode.
+# H/J/K/L swap the pane in that direction (tmux only has { and }).
+focus_pane_left = ["prefix+h", "prefix+left"]
+focus_pane_down = ["prefix+j", "prefix+down"]
+focus_pane_up = ["prefix+k", "prefix+up"]
+focus_pane_right = ["prefix+l", "prefix+right"]
+cycle_pane_next = ["prefix+q", "prefix+o", "prefix+tab"]
+swap_pane_left = "prefix+shift+h"
+swap_pane_down = "prefix+shift+j"
+swap_pane_up = "prefix+shift+k"
+swap_pane_right = "prefix+shift+l"
+resize_pane_left = "prefix+ctrl+left"
+resize_pane_down = "prefix+ctrl+down"
+resize_pane_up = "prefix+ctrl+up"
+resize_pane_right = "prefix+ctrl+right"
+copy_mode = "prefix+["
+# o goes to tmux's next-pane above, so jumping to the agent that notified you moves to O
+open_notification_target = "prefix+shift+o"
+
+[theme]
+name = "tokyo-night"
+auto_switch = false
+
+[theme.custom]
+# With a transparent terminal the sidebar and pane backgrounds look identical, so give the
+# sidebar a distinctly darker base and lift the border shade (surface1)
+sidebar_bg = "#0b0b12"
+surface1 = "#7f849c"
+
+[ui]
+status_indicators = "symbols"
+# split panes share one divider instead of each drawing its own border with a gap between
+pane_gaps = false
+
+# Worktrees of one repo all get the repo's name, so lead with the branch instead
+[ui.sidebar.spaces]
+rows = [["state_icon", "branch", "git_status"], ["workspace"]]
+
+# Agent rows: repo (workspace) and what the agent is doing; no machine ("Local"), agent kind
+# ("Claude") or tab name (never set by hand, so meaningless)
+[ui.sidebar.agents]
+rows = [["state_icon", "workspace"], ["terminal_title_stripped"]]
+
+[ui.sidebar.agents.rows_by_agent]
+claude = [["state_icon", "workspace"], ["terminal_title_stripped"]]
+
+[ui.toast]
+delivery = "off"
+
+[ui.sound]
+enabled = false

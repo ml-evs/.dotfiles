@@ -169,6 +169,7 @@ for_window [app_id=".*teams.*"]                floating enable
 for_window [class=".*Blueman.*"]               floating enable
 
 for_window [app_id="alacritty"]   border none
+for_window [app_id="com.mitchellh.ghostty"] border none
 for_window [class="Firefox"]      inhibit_idle fullscreen
 for_window [app_id="firefox"]     inhibit_idle fullscreen
 for_window [app_id="vlc"]         inhibit_idle fullscreen

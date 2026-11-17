@@ -1,0 +1,85 @@
+# Ghostty config, mirroring .config/alacritty/alacritty.toml.
+# Reload with ctrl+shift+, (ghostty has no automatic live reload like alacritty).
+# Check with: ghostty +validate-config
+
+# --- Font -------------------------------------------------------------------
+# alacritty asks for the nonexistent family "Alacritty", so fontconfig falls back
+# to `monospace`. Iosevka Term SS07 (preferred in fonts.conf) isn't installed;
+# the Nerd Font build of Iosevka Term is, so name that directly. Not the "Mono"
+# variant: it squeezes icons into one cell, so they render tiny.
+font-family = IosevkaTerm Nerd Font
+font-size = 14
+# alacritty font.offset {x=1, y=6}: extra pixels per cell. Ghostty centres the
+# glyph in the taller cell, which covers alacritty's glyph_offset.y = 3.
+adjust-cell-width = 1
+adjust-cell-height = 6
+
+# --- Colours: Tokyo Night (alacritty themes/themes/tokyo-night.toml) --------
+background = #1a1b26
+foreground = #a9b1d6
+palette = 0=#32344a
+palette = 1=#f7768e
+palette = 2=#9ece6a
+palette = 3=#e0af68
+palette = 4=#7aa2f7
+palette = 5=#ad8ee6
+palette = 6=#449dab
+palette = 7=#787c99
+palette = 8=#444b6a
+palette = 9=#ff7a93
+palette = 10=#b9f27c
+palette = 11=#ff9e64
+palette = 12=#7da6ff
+palette = 13=#bb9af7
+palette = 14=#0db9d7
+palette = 15=#acb0d0
+bold-is-bright = false
+
+# --- Cursor -----------------------------------------------------------------
+# Beam, no blink; hollow when unfocused is ghostty's default.
+cursor-style = bar
+cursor-style-blink = false
+# Stop shell integration overriding the cursor shape per prompt/command.
+shell-integration-features = no-cursor
+
+# --- Window -----------------------------------------------------------------
+background-opacity = 0.9
+window-padding-x = 10
+window-padding-y = 10
+window-padding-balance = false
+# Sway draws no border for the terminal; drop GTK's titlebar too.
+window-decoration = none
+gtk-titlebar = false
+
+# --- Terminal / env ---------------------------------------------------------
+# alacritty forced TERM=xterm-256color; keeps ssh to hosts without the
+# xterm-ghostty terminfo working. COLORTERM=truecolor is set by default.
+term = xterm-256color
+
+# --- Scrolling --------------------------------------------------------------
+# alacritty kept 10000 lines; ghostty's limit is in bytes (default 10 MB,
+# which is well over 10k lines at normal widths), so it is left alone.
+mouse-scroll-multiplier = 3
+
+# --- Mouse / selection ------------------------------------------------------
+mouse-hide-while-typing = false
+# Selecting copies to PRIMARY only (middle-click pastes it), like alacritty
+# with save_to_clipboard = false.
+copy-on-select = true
+selection-word-chars = " ,│`|:\"'()[]{}<>"
+
+# --- Quiet the GTK UI (alacritty has none of this) --------------------------
+# No "process still running, close?" dialog.
+confirm-close-surface = false
+# No toasts for "copied to clipboard" / "config reloaded".
+app-notifications = false
+# No WxH overlay whenever sway retiles the window.
+resize-overlay = never
+# No confirmation dialog when pasting multi-line or "unsafe" text.
+clipboard-paste-protection = false
+# Programs may set the clipboard via OSC 52 but not read it, as in alacritty
+# (ghostty's default pops up a dialog asking each time).
+clipboard-read = deny
+
+# Keybindings: ctrl+shift+c/v, ctrl+0, ctrl+=, ctrl++ and ctrl+- are ghostty
+# defaults with the same actions as the alacritty bindings, so none are set.

@@ -125,14 +125,12 @@ window#waybar.empty  { background-color: transparent; }
 #custom-claude-sessions.waiting { color: @yellow; }
 
 /* States — text colour only, no background fills */
-#custom-claude.warning,
 #cpu.warning,
 #memory.warning,
 #disk.warning,
 #temperature.warning,
 #battery.warning           { color: @yellow; }
 
-#custom-claude.critical,
 #cpu.critical,
 #memory.critical,
 #disk.critical,
