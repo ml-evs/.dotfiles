@@ -6,7 +6,6 @@ require "paq" {
     "hrsh7th/cmp-path";
     "hrsh7th/cmp-cmdline";
     "hrsh7th/nvim-cmp";
-    "antoinemadec/FixCursorHold.nvim";
     "jpwol/thorn.nvim";
     "tpope/vim-fugitive";
     "lewis6991/gitsigns.nvim";

@@ -10,7 +10,7 @@ colorscheme tokyonight-storm
 "colorscheme cyberdream
 
 set foldmethod=expr
-set foldexpr=nvim_treesitter#foldexpr()
+set foldexpr=v:lua.vim.treesitter.foldexpr()
 set nofoldenable
 "autocmd BufReadPost,FileReadPost * normal zR
 
@@ -187,6 +187,13 @@ set undofile
 set undodir=$HOME/.config/nvim/undo
 set nowb
 set noswapfile
+
+" Keep secrets out of the backup and undo dirs
+set backupskip+=*/.ssh/*,*.env*,*id_rsa*,*id_ed25519*,*.pem
+augroup NoUndoSecrets
+    autocmd!
+    autocmd BufReadPre,BufNewFile */.ssh/*,*.env*,*id_rsa*,*id_ed25519*,*.pem setlocal noundofile
+augroup END
 
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 " => Text, tab and indent related
