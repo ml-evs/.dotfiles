@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "~/.dotfiles/scripts/claude-tmux-hook" }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "~/.dotfiles/scripts/claude-tmux-hook" }] }
+    ],
+    "PostToolUse": [
+      { "hooks": [{ "type": "command", "command": "~/.dotfiles/scripts/claude-tmux-hook" }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "~/.dotfiles/scripts/claude-tmux-hook" }] }
+    ],
+    "Notification": [
+      { "hooks": [{ "type": "command", "command": "~/.dotfiles/scripts/claude-tmux-hook" }] }
+    ]
+  }
+}
