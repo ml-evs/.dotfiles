@@ -1,19 +1,66 @@
 #!/usr/bin/env bash
-# Waybar module: network status for the default-route interface.
+# Waybar module: network status for the physical uplink, plus any active VPN.
 # Ethernet shows the reverse-DNS name of our address (falls back to the IP),
-# wifi shows the SSID. Lookups are cached per IP, as this runs every few seconds.
+# wifi shows the SSID. A VPN (OpenVPN tun, WireGuard, NM vpn) is shown as a
+# separate shield segment rather than being mistaken for the uplink, as it
+# usually owns the lowest-metric default route. Lookups are cached per IP, as
+# this runs every few seconds.
 set -uo pipefail
 
-dev=$(ip -4 route show default 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="dev") {print $(i+1); exit}}')
+devtype() { nmcli -g GENERAL.TYPE device show "$1" 2>/dev/null; }
+
+# Default-route devices, lowest metric first
+mapfile -t route_devs < <(ip -4 route show default 2>/dev/null | awk '{
+    dev = ""; metric = 0
+    for (i = 1; i < NF; i++) {
+        if ($i == "dev") dev = $(i + 1)
+        if ($i == "metric") metric = $(i + 1)
+    }
+    if (dev != "") print metric, dev
+}' | sort -n | awk '!seen[$2]++ {print $2}')
+
+dev=""
+type=""
+for d in "${route_devs[@]}"; do
+    t=$(devtype "$d")
+    if [[ $t == wifi || $t == ethernet ]]; then
+        dev=$d
+        type=$t
+        break
+    fi
+done
+
+# A VPN with redirect-gateway can leave the uplink without a default route;
+# fall back to whichever physical device NM reports as connected.
 if [[ -z $dev ]]; then
-    echo $''
+    read -r dev type < <(nmcli -t -f DEVICE,TYPE,STATE device 2>/dev/null |
+        awk -F: '$3 == "connected" && ($2 == "wifi" || $2 == "ethernet") {print $1, $2; exit}')
+fi
+
+# Active VPN: NM vpn/wireguard connections first, then any bare tun/wg device
+vpn=$(nmcli -t -f NAME,TYPE connection show --active 2>/dev/null |
+    awk -F: '$2 == "vpn" || $2 == "wireguard" {print $1; exit}')
+if [[ -z $vpn ]]; then
+    for d in /sys/class/net/*; do
+        d=${d##*/}
+        if [[ -e /sys/class/net/$d/tun_flags || $d == wg* ]] &&
+            [[ $(</sys/class/net/$d/operstate) != down ]]; then
+            vpn=$d
+            break
+        fi
+    done
+fi
+vpn_seg=""
+[[ -n $vpn ]] && vpn_seg="  "$'\U000f099d'" $vpn"
+
+if [[ -z $dev ]]; then
+    echo $''"$vpn_seg"
     exit 0
 fi
 
-type=$(nmcli -g GENERAL.TYPE device show "$dev" 2>/dev/null)
 if [[ $type == wifi ]]; then
     ssid=$(nmcli -g GENERAL.CONNECTION device show "$dev" 2>/dev/null)
-    echo $''"  $ssid"
+    echo $''"  $ssid$vpn_seg"
     exit 0
 fi
 
@@ -27,7 +74,7 @@ else
     [[ -n $name ]] && echo "$name" >"$cache"
 fi
 if [[ -n $name ]]; then
-    echo $'\U000f0200'"  <span style=\"italic\" foreground=\"#787c99\">$name</span>"
+    echo $'\U000f0200'"  <span style=\"italic\" foreground=\"#787c99\">$name</span>$vpn_seg"
 else
-    echo $'\U000f0200'" $ip"
+    echo $'\U000f0200'" $ip$vpn_seg"
 fi

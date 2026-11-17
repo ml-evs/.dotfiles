@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Claude Code hook for sessions started by scripts/claude-tmux (wired in via
+# claude/tmux-settings.json): records the session's state on its tmux window for the
+# status bar, and rings the bell in its pane when Claude finishes or waits on you.
+set -uo pipefail
+
+[[ -n ${TMUX_PANE:-} ]] || exit 0
+input=$(cat)
+
+case $(jq -r '.hook_event_name // empty' <<<"$input") in
+SessionStart) state= bell= ;;
+UserPromptSubmit | PostToolUse) state=working bell= ;;
+Stop) state=done bell=1 ;;
+Notification)
+    # idle_prompt is the "still there?" nudge a minute after Stop, which already rang
+    [[ $(jq -r '.notification_type // empty' <<<"$input") == idle_prompt ]] && exit 0
+    state=waiting bell=1
+    ;;
+*) exit 0 ;;
+esac
+
+tmux set -w -t "$TMUX_PANE" @claude_state "$state" 2>/dev/null
+# Hooks don't get the terminal, so write the BEL straight to the pane's tty for tmux to see
+if [[ -n $bell ]]; then
+    tty=$(tmux display -p -t "$TMUX_PANE" '#{pane_tty}' 2>/dev/null)
+    [[ -w $tty ]] && printf '\a' >"$tty"
+fi
+exit 0

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Run Claude Code in a window of a named tmux session instead of its own terminal window.
+#
+#   claude-tmux [-s SESSION] [NAME] [-- CLAUDE_ARGS...]
+#
+# SESSION  tmux session to collect Claude windows in (default: claude, or $CLAUDE_TMUX_SESSION)
+# NAME     window and Claude session name (default: the git repo or directory name).
+#          If a window of that name already exists, it is focused instead of starting another.
+#
+# Each window shows its state in the status bar (working / waiting on you / done), and rings
+# the bell when Claude stops or waits on a prompt; see scripts/claude-tmux-hook, wired in via
+# claude/tmux-settings.json so plain `claude` runs are unaffected. The pane border shows the
+# name and Claude's own title for the session. CLAUDE_CONFIG_DIR is passed through, so other
+# accounts work as usual: CLAUDE_CONFIG_DIR=~/.claude-other claude-tmux
+set -euo pipefail
+
+dots=$HOME/.dotfiles
+session=${CLAUDE_TMUX_SESSION:-claude}
+
+usage() { sed -n '2,/^set /{/^#/s/^# \{0,1\}//p}' "$0"; exit "${1:-0}"; }
+
+while getopts ":s:h" opt; do
+    case $opt in
+    s) session=$OPTARG ;;
+    h) usage ;;
+    *) usage 1 >&2 ;;
+    esac
+done
+shift $((OPTIND - 1))
+
+name=
+if [[ $# -gt 0 && $1 != -- ]]; then
+    name=$1
+    shift
+fi
+[[ ${1:-} == -- ]] && shift
+if [[ -z $name ]]; then
+    top=$(git rev-parse --show-toplevel 2>/dev/null) || top=$PWD
+    name=$(basename "$top")
+fi
+# tmux treats . and : as target separators
+name=${name//[.:]/_}
+
+# Focus the tmux client on a window: switch if already inside tmux, attach otherwise
+focus() {
+    tmux select-window -t "$1"
+    if [[ -n ${TMUX:-} ]]; then
+        tmux switch-client -t "$1"
+    else
+        exec tmux attach-session -t "$1"
+    fi
+}
+
+if tmux has-session -t "=$session" 2>/dev/null &&
+    tmux list-windows -t "=$session" -F '#W' | grep -qxF -- "$name"; then
+    focus "=$session:=$name"
+    exit 0
+fi
+
+cmd=(claude --name "$name" --settings "$dots/claude/tmux-settings.json" "$@")
+env=()
+[[ -n ${CLAUDE_CONFIG_DIR:-} ]] && env=(-e "CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR")
+
+if tmux has-session -t "=$session" 2>/dev/null; then
+    win=$(tmux new-window -d -P -F '#{window_id}' -t "=$session:" -n "$name" -c "$PWD" \
+        "${env[@]}" -- "${cmd[@]}")
+else
+    win=$(tmux new-session -d -P -F '#{window_id}' -s "$session" -n "$name" -c "$PWD" \
+        "${env[@]}" -- "${cmd[@]}")
+    # Loud bells for this session only: flag the window, flash a message and pass the bell on
+    # to the terminal, so sway marks it urgent. Title the terminal after the active window.
+    tmux set -t "$session" bell-action any \; \
+        set -t "$session" visual-bell both \; \
+        set -t "$session" set-titles on \; \
+        set -t "$session" set-titles-string 'claude: #W - #{pane_title}'
+fi
+
+# Window options for this window. The state icons match scripts/claude-sessions; the hook
+# sets @claude_state.
+i_working=$'\U000f0453' i_waiting=$'\U000f009e' i_done=$'\U000f012c'
+state="#{?#{==:#{@claude_state},working},$i_working ,#{?#{==:#{@claude_state},waiting},$i_waiting ,#{?#{==:#{@claude_state},done},$i_done ,}}}"
+tmux set -w -t "$win" @claude_name "$name" \; \
+    set -w -t "$win" automatic-rename off \; \
+    set -w -t "$win" monitor-bell on \; \
+    set -w -t "$win" window-status-bell-style 'fg=colour0,bg=colour1,bold' \; \
+    set -w -t "$win" window-status-format " #I: $state#W " \; \
+    set -w -t "$win" window-status-current-format "#[fg=colour18,bg=colour02,bold] #I: $state#W " \; \
+    set -w -t "$win" pane-border-status top \; \
+    set -w -t "$win" pane-border-format ' #[bold]#{@claude_name}#[nobold] | #{pane_title} '
+
+focus "$win"

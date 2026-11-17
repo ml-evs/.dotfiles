@@ -13,7 +13,7 @@
 # An account with nothing fresh shows 0%.
 set -uo pipefail
 
-code_dirs=(~/.claude)
+code_dirs=(~/.claude ~/.config/claude-cam)
 desktop_dirs=(~/.config/Claude ~/.config/Claude-cam)
 
 now_ms=$(($(date +%s) * 1000))
@@ -65,29 +65,42 @@ for f in ~/.cache/claude-bar/usage/*.json; do
 done
 
 printf '%s\n' "${rows[@]}" | jq -sc --argjson now "$now_ms" '
-    def hhmm: if . == null then null elif type == "number" then localtime | strftime("%a %H:%M") else sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601 | localtime | strftime("%a %H:%M") end;
-    def at(ms): ms / 1000 | localtime | strftime("%a %H:%M");
-    def pct(v; t; window_ms): if t == 0 or $now - t > window_ms then 0 else (v // 0 | floor) end;
+    def epoch: if . == null or type == "number" then . else sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601 end;
+    def passed: epoch as $e | $e != null and $e * 1000 <= $now;
+    def hhmm: localtime | strftime("%a %H:%M");
+    def at(ms): ms / 1000 | hhmm;
+    def pct(v; t; reset; window_ms): if t == 0 or $now - t > window_ms or (reset | passed) then 0 else (v // 0 | floor) end;
+    # Reset time from the freshest reading that has one still ahead of us
+    def upcoming(f): sort_by(-.t) | map(f | select(. != null and (passed | not)) | epoch) | first;
+    # Colours match the palette in .config/waybar/style.css
+    def tint: if . >= 90 then "<span foreground=\"#f7768e\">\(.)%</span>"
+        elif . >= 75 then "<span foreground=\"#e0af68\">\(.)%</span>"
+        else "\(.)%" end;
     group_by(.org)
     | map(
         # Freshest reading, but label with an email from Claude Code where we have one
-        (max_by(.t)) + {
+        max_by(.t) as $latest
+        | $latest + {
             src: (map(.src) | min),
-            label: ((map(select(.label | test("@"))) | first | .label) // (max_by(.t) | .label))
-        }
-        | . + {pct: pct(.fh; .t; 5 * 3600000), week: pct(.sd; .t; 7 * 86400000)})
+            label: ((map(select(.label | test("@"))) | first | .label) // $latest.label),
+            fr: upcoming(.fr),
+            sr: upcoming(.sr),
+            desktop: ($latest.fr == null),
+            pct: pct($latest.fh; $latest.t; $latest.fr; 5 * 3600000),
+            week: pct($latest.sd; $latest.t; $latest.sr; 7 * 86400000)
+        })
     | sort_by(.src) as $accts
-    | ($accts | map(.pct) | max // 0) as $worst
     | {
-        text: (if $accts == [] then "0%" else $accts | map("\(.pct)%") | join(" · ") end),
-        percentage: $worst,
-        class: (if $worst >= 90 then "critical" elif $worst >= 75 then "warning" else "normal" end),
+        text: (if $accts == [] then "0%" else $accts | map(
+            (.pct | tint) + (if .fr and .pct > 75 then " <span foreground=\"#787c99\">↻\(.fr | localtime | strftime("%H:%M"))</span>" else "" end)
+        ) | join(" · ") end),
+        percentage: ($accts | map(.pct) | max // 0),
         tooltip: ($accts | map(
             if .t == 0 then "\(.label): not logged in"
             else "\(.label)"
                 + "\n  Session: \(.pct)%" + (if .fr then " (resets \(.fr | hhmm))" else "" end)
                 + "\n  Weekly: \(.week)%" + (if .sr then " (resets \(.sr | hhmm))" else "" end)
-                + (if .fr == null then "\n  as of \(at(.t)) (desktop app)" else "" end)
+                + (if .desktop then "\n  as of \(at(.t)) (desktop app)" else "" end)
             end) | join("\n"))
       }
 '

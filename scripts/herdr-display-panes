@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# tmux's `prefix q <n>` for herdr: list the panes of the current tab with numbers, then jump to
+# the one whose number you press (any other key cancels). Bound as a popup in
+# .config/herdr/config.toml; herdr has no built-in display-panes.
+#
+# Panes are numbered in herdr's list order. herdr's CLI can only focus by direction, so the jump
+# goes through the socket API's pane.focus method.
+set -uo pipefail
+
+panes=$(herdr pane list)
+tab=${HERDR_ACTIVE_TAB_ID:-}
+if [[ -z $tab ]]; then
+    tab=$(jq -r 'first(.. | objects | select(has("pane_id") and .focused == true) | .tab_id) // empty' <<<"$panes")
+fi
+
+# pane_id <tab> label: agent or title or cwd (field names searched loosely; only pane_id/tab_id
+# are relied on)
+mapfile -t rows < <(jq -r --arg tab "$tab" --arg home "$HOME" '
+    [.. | objects | select(has("pane_id") and .tab_id == $tab)] | unique_by(.pane_id)[]
+    | [.pane_id,
+       (if .focused then "*" else " " end),
+       ((.custom_name // .label // .agent_name // .display_agent // .agent // "") | tostring),
+       ((.terminal_title_stripped // .title // "") | tostring),
+       ((.foreground_cwd // .cwd // "") | sub("^" + $home; "~"))]
+    | @tsv' <<<"$panes")
+
+if ((${#rows[@]} < 2)); then
+    echo "Only one pane in this tab."
+    read -rsn1 -t 1
+    exit 0
+fi
+
+for i in "${!rows[@]}"; do
+    IFS=$'\t' read -r _ mark name title cwd <<<"${rows[$i]}"
+    printf ' %s %d  %-10s %-40.40s %s\n' "$mark" "$i" "$name" "$title" "$cwd"
+done
+read -rsn1 key || exit 0
+[[ $key =~ ^[0-9]$ && $key -lt ${#rows[@]} ]] || exit 0
+target=${rows[$key]%%$'\t'*}
+
+# Focus after this popup has closed, so the popup doesn't swallow the focus change
+sock=${HERDR_SOCKET_PATH:-$HOME/.config/herdr/herdr.sock}
+setsid -f python3 -I - "$sock" "$target" >/dev/null 2>&1 <<'EOF'
+import json, socket, sys, time
+time.sleep(0.15)
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+s.sendall(json.dumps({"id": "display-panes", "method": "pane.focus",
+                      "params": {"pane_id": sys.argv[2]}}).encode() + b"\n")
+s.recv(65536)
+EOF

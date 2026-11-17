@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Set up my herdr workspaces, and optionally move running Claude Code sessions into them.
+#
+#   herdr-spaces                     create whichever workspaces below don't exist yet
+#   herdr-spaces adopt [-n] [NAME...]
+#                                    also resume running local Claude sessions in the workspace
+#                                    whose directory holds them, one tab each
+#
+# -n     dry run: print the plan and change nothing
+# NAME   only adopt these sessions (names as shown by `claude agents --json`); default: all
+#
+# Workspaces are found by label, so re-running is safe. A remote entry (MACHINE:PATH) needs
+# the machine saved first with `herdr machine add <ssh-host> --label MACHINE`.
+#
+# A running process can't move between terminals, so `adopt` snapshots `claude agents --json`
+# and waits while you quit each session in its old terminal (let it go idle first: quitting
+# mid-turn drops that turn), resuming each with `claude --resume` as soon as it exits.
+# Sessions outside every workspace directory, and background agents, are left alone.
+# CLAUDE_CONFIG_DIR is passed through to new panes, so other accounts work as usual.
+set -euo pipefail
+
+spaces=(
+    # label                    directory: local path, or MACHINE:PATH on a saved herdr machine
+    "datalab                   ~/repos/datalab/datalab/datalab-main"
+    "datalab-ansible-terraform ~/repos/datalab-industries/datalab-ansible-terraform"
+    "optimade-python-tools     ~/repos/optimade/optimade-python-tools"
+    # "guillemot               guillemot:~/TODO"
+)
+
+usage() { sed -n '2,/^set /{/^#/s/^# \{0,1\}//p}' "$0"; exit "${1:-0}"; }
+
+envargs=()
+[[ -n ${CLAUDE_CONFIG_DIR:-} ]] && envargs=(--env "CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR")
+
+declare -A ws_id      # label -> workspace id
+declare -A fresh_pane # label -> unused root pane of a workspace we just created
+
+# split_space "label dir" -> sets label, machine, dir (dir has ~ expanded for local entries)
+split_space() {
+    read -r label dir <<<"$1"
+    machine=
+    if [[ $dir =~ ^([A-Za-z0-9_.-]+):(.*)$ ]]; then
+        machine=${BASH_REMATCH[1]} dir=${BASH_REMATCH[2]}
+    else
+        dir=${dir/#\~/$HOME}
+    fi
+}
+
+hd() { herdr ${machine:+--machine "$machine"} "$@"; }
+
+# ensure_workspace: uses label/machine/dir; sets ws_id[label]
+ensure_workspace() {
+    local out id
+    [[ -n ${ws_id[$label]:-} ]] && return
+    # only creation responses have a documented shape, so search the list loosely
+    id=$(hd workspace list | jq -r --arg l "$label" \
+        'first(.. | objects | select(has("workspace_id") and .label == $l) | .workspace_id) // empty')
+    if [[ -n $id ]]; then
+        echo "  $label: exists ($id${machine:+ on $machine})"
+    else
+        out=$(hd workspace create --cwd "$dir" --label "$label" --no-focus "${envargs[@]}")
+        id=$(jq -r '.result.workspace.workspace_id' <<<"$out")
+        fresh_pane[$label]=$(jq -r '.result.root_pane.pane_id' <<<"$out")
+        echo "  $label: created ($id${machine:+ on $machine})"
+    fi
+    ws_id[$label]=$id
+}
+
+# new_pane tab-label: a shell pane in workspace $label, cwd $1; sets pane
+new_pane() {
+    if [[ -n ${fresh_pane[$label]:-} ]]; then
+        pane=${fresh_pane[$label]}
+        unset "fresh_pane[$label]"
+    else
+        pane=$(hd tab create --workspace "${ws_id[$label]}" --cwd "$1" --label "$2" --no-focus \
+            "${envargs[@]}" | jq -r '.result.root_pane.pane_id')
+    fi
+}
+
+# space_for cwd: sets label/machine/dir to the local space containing cwd, or fails
+space_for() {
+    local s
+    for s in "${spaces[@]}"; do
+        split_space "$s"
+        [[ -z $machine && ($1 == "$dir" || $1 == "$dir"/*) ]] && return 0
+    done
+    return 1
+}
+
+setup() {
+    echo "Workspaces:"
+    for s in "${spaces[@]}"; do
+        split_space "$s"
+        ensure_workspace
+    done
+}
+
+adopt_one() { # session json
+    local cwd name id agent pane
+    cwd=$(jq -r .cwd <<<"$1") name=$(jq -r .name <<<"$1") id=$(jq -r .sessionId <<<"$1")
+    space_for "$cwd"
+    ensure_workspace
+    new_pane "$cwd" "$name"
+    # herdr agent names must match [a-z][a-z0-9_-]{0,31}
+    agent=$(tr 'A-Z' 'a-z' <<<"$name" | tr -c 'a-z0-9_\n-' '-' | sed 's/^[^a-z]*//' | cut -c1-32)
+    if herdr agent start "${agent:-claude}" --kind claude --pane "$pane" -- --resume "$id" >/dev/null; then
+        echo "  resumed $name in $label ($pane)"
+    else
+        echo "  failed to start $name in $pane; resume it there by hand: claude --resume $id" >&2
+    fi
+}
+
+adopt() {
+    local dry= opt all s still
+    while getopts ":nh" opt; do
+        case $opt in
+        n) dry=1 ;;
+        h) usage ;;
+        *) usage 1 >&2 ;;
+        esac
+    done
+    shift $((OPTIND - 1))
+
+    all=$(claude agents --json)
+    local -a pending=() skipped=()
+    while IFS= read -r s; do
+        [[ -z $s ]] && continue
+        if space_for "$(jq -r .cwd <<<"$s")"; then pending+=("$s"); else skipped+=("$s"); fi
+    done < <(jq -c --args '($ARGS.positional) as $want | .[]
+        | select(.kind == "interactive")
+        | select(($want | length) == 0 or (.name as $n | $want | index($n)))' "$@" <<<"$all")
+
+    echo "Sessions to move:"
+    for s in "${pending[@]}"; do
+        space_for "$(jq -r .cwd <<<"$s")"
+        printf '  %-28s -> %s\n' "$(jq -r .name <<<"$s")" "$label"
+    done
+    for s in "${skipped[@]}"; do
+        printf '  %-28s    left alone: %s is outside every workspace\n' \
+            "$(jq -r .name <<<"$s")" "$(jq -r '.cwd | sub("^" + env.HOME; "~")' <<<"$s")"
+    done
+    jq -r '.[] | select(.kind != "interactive") | "  \(.name)    left alone: background agent"' <<<"$all"
+    [[ -n $dry ]] && return
+    ((${#pending[@]})) || { echo "Nothing to move."; return; }
+
+    setup
+    echo
+    echo "Quit each session in its old terminal; each is resumed here as it exits. Ctrl-C to stop."
+    while ((${#pending[@]})); do
+        still=()
+        for s in "${pending[@]}"; do
+            if kill -0 "$(jq -r .pid <<<"$s")" 2>/dev/null; then still+=("$s"); else adopt_one "$s"; fi
+        done
+        pending=("${still[@]}")
+        if ((${#pending[@]})); then
+            printf '\r\033[K  waiting on: %s' "$(printf '%s\n' "${pending[@]}" | jq -r .name | paste -sd' ')"
+            sleep 1
+            printf '\r\033[K'
+        fi
+    done
+    echo "Done."
+}
+
+case ${1:-} in
+"") setup ;;
+adopt) shift; adopt "$@" ;;
+-h | --help) usage ;;
+*) usage 1 >&2 ;;
+esac

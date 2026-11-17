@@ -8,6 +8,8 @@ diverge afterwards), and provides an audit/cleanup path so worktrees don't
 accumulate forever.
 
   dlwt new <name> [--pr N] [--branch B] [--from REF] [--no-seed]
+  dlwt new <PR number>        name the worktree after the PR's branch
+  dlwt new --pr N             (same)
   dlwt seed [<name>]          re-run seeding in an existing worktree
   dlwt list [--size] [--no-gh]
   dlwt path <name>
@@ -51,12 +53,14 @@ class Fail(Exception):
 
 
 def run(args, cwd=None, check=True, capture=True):
+    """Run a command, capturing its output, or with capture=False streaming it
+    live to stderr (stdout is reserved for the path printed by `dlwt new`)."""
     proc = subprocess.run(
         args,
         cwd=cwd,
         check=False,
         text=True,
-        stdout=subprocess.PIPE if capture else None,
+        stdout=subprocess.PIPE if capture else sys.stderr,
         stderr=subprocess.PIPE if capture else None,
     )
     if check and proc.returncode != 0:
@@ -319,9 +323,9 @@ def seed(target: Path, source: Path, *, quiet: bool = False) -> None:
     pydatalab = target / "pydatalab"
     if (pydatalab / ".venv").is_dir() and shutil.which("uv"):
         say("uv sync (relink editable install) …")
-        proc = run(["uv", "sync", "--all-extras", "--dev"], cwd=pydatalab, check=False)
+        proc = run(["uv", "sync", "--all-extras", "--dev"], cwd=pydatalab, check=False, capture=False)
         if proc.returncode != 0:
-            say(f"     warning: uv sync failed:\n{proc.stderr.strip()}")
+            say(f"     warning: uv sync failed (exit {proc.returncode})")
 
 
 # --------------------------------------------------------------------------
@@ -335,7 +339,13 @@ def cmd_new(args) -> int:
     root.mkdir(parents=True, exist_ok=True)
     ensure_root_ignored(source, root)
 
-    name = args.name
+    # A bare number is a PR: `dlwt new 1234` == `dlwt new --pr 1234`.
+    if args.name and args.name.isdigit() and not args.pr:
+        args.pr, args.name = int(args.name), None
+    if not args.name and not args.pr:
+        raise Fail("need a worktree name or a PR number")
+
+    name = args.name or pr_worktree_name(args.pr)
     target = root / name
     if target.exists():
         print(f"{target} already exists", file=sys.stderr)
@@ -343,16 +353,17 @@ def cmd_new(args) -> int:
         return 0
 
     if args.pr:
-        git(["worktree", "add", "--detach", str(target), BASE_BRANCH])
+        run(["git", "worktree", "add", "--detach", str(target), BASE_BRANCH], capture=False)
         print(f"checking out PR #{args.pr} …", file=sys.stderr)
         run(["gh", "pr", "checkout", str(args.pr)], cwd=target, capture=False)
     else:
         branch = args.branch or f"ml-evs/{name}"
         exists = git_out(["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"])
         if exists:
-            git(["worktree", "add", str(target), branch])
+            run(["git", "worktree", "add", str(target), branch], capture=False)
         else:
-            git(["worktree", "add", "-b", branch, str(target), args.from_ref or BASE_BRANCH])
+            base = args.from_ref or BASE_BRANCH
+            run(["git", "worktree", "add", "-b", branch, str(target), base], capture=False)
 
     if not args.no_seed:
         print(f"seeding {target.name} from {source} …", file=sys.stderr)
@@ -360,6 +371,24 @@ def cmd_new(args) -> int:
 
     print(target)  # stdout: the only thing a shell wrapper needs
     return 0
+
+
+def pr_worktree_name(pr: int) -> str:
+    """Derive a worktree name from a PR's head branch.
+
+    `ml-evs/foo` -> `foo` (matching what `dlwt new foo` would create); other
+    slashes become dashes so the worktree stays one level under the root.
+    Generic branch names (e.g. a fork's `main`) fall back to `pr-<N>`.
+    """
+    proc = run(["gh", "pr", "view", str(pr), "--json", "headRefName", "--jq", ".headRefName"], check=False)
+    if proc.returncode != 0:
+        raise Fail(f"could not look up PR #{pr}: {proc.stderr.strip()}")
+    branch = proc.stdout.strip()
+    name = branch.removeprefix("ml-evs/").replace("/", "-").strip("-.")
+    if not name or name in {"main", "master", "develop", "HEAD"}:
+        name = f"pr-{pr}"
+    print(f"PR #{pr} is {branch}; worktree name {name}", file=sys.stderr)
+    return name
 
 
 def cmd_seed(args) -> int:
@@ -642,8 +671,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("new", help="create and seed a worktree")
-    p.add_argument("name")
-    p.add_argument("--pr", type=int, help="check out this PR into the worktree")
+    p.add_argument("name", nargs="?", help="worktree name, or a PR number")
+    p.add_argument("--pr", type=int, help="check out this PR (name defaults to its branch)")
     p.add_argument("--branch", help="branch name (default: ml-evs/<name>)")
     p.add_argument("--from", dest="from_ref", help=f"base ref for a new branch (default: {BASE_BRANCH})")
     p.add_argument("--no-seed", action="store_true")

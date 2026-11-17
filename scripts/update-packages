@@ -1,0 +1,13 @@
+#!/bin/bash
+# Regenerates the explicitly-installed package lists. Run this after installing or
+# removing anything. Reinstall with:
+#   pacman -S --needed - < packages.txt
+#   yay -S --needed - < packages-foreign.txt
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+/usr/bin/pacman -Qqen > packages.txt
+/usr/bin/pacman -Qqem > packages-foreign.txt
+
+wc -l packages.txt packages-foreign.txt
