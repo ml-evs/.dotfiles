@@ -110,4 +110,13 @@ else
     ln -s $HOME/.dotfiles/.ansible.cfg ~/.ansible.cfg
     ln -s $HOME/.dotfiles/.ansible-navigator.yml ~/.ansible-navigator.yml
 
+    echo "Setting up Claude Code..."
+    mkdir -p $HOME/.claude
+    ln -s $HOME/.dotfiles/claude/settings.json $HOME/.claude/settings.json
+    # Second account (CLAUDE_CONFIG_DIR=~/.config/claude-cam) shares the same user settings and hooks
+    mkdir -p $HOME/.config/claude-cam
+    ln -s $HOME/.dotfiles/claude/settings.json $HOME/.config/claude-cam/settings.json
+    sudo install -D -o root -g root -m 644 $HOME/.dotfiles/claude/managed-settings.json /etc/claude-code/managed-settings.json
+    yes | sudo pacman -S bubblewrap socat
+
 fi

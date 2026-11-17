@@ -53,7 +53,7 @@ BULLETTRAIN_CUSTOM_FG=default
 
 # VIRTUALENV
 BULLETTRAIN_VIRTUALENV_SHOW=true
-BULLETTRAIN_VIRTUALENV_BG=16
+BULLETTRAIN_VIRTUALENV_BG=yellow
 BULLETTRAIN_VIRTUALENV_FG=black
 BULLETTRAIN_VIRTUALENV_PREFIX=
 
@@ -362,29 +362,10 @@ prompt_virtualenv() {
     elif [[ -n $PIPENV_ACTIVE ]]; then
       prompt_segment $BULLETTRAIN_VIRTUALENV_FG $BULLETTRAIN_VIRTUALENV_BG $BULLETTRAIN_VIRTUALENV_PREFIX" $(which python | awk '{split($0, a, "/"); print a[7]}')"
     elif [[ -n $CONDA_DEFAULT_ENV ]]; then
-PIPENV_COMMAND = which python | awk '{split($0, a, "/"); print a[7]}'
       prompt_segment $BULLETTRAIN_VIRTUALENV_FG $BULLETTRAIN_VIRTUALENV_BG $BULLETTRAIN_VIRTUALENV_PREFIX" $CONDA_DEFAULT_ENV"
-    elif [[ -n $PYENV_VERSION ]]; then
-      prompt_segment $BULLETTRAIN_VIRTUALENV_FG $BULLETTRAIN_VIRTUALENV_BG $BULLETTRAIN_VIRTUALENV_PREFIX" $PYENV_VERSION"
-    #elif which pyenv &> /dev/null; then
-    #  prompt_segment $BULLETTRAIN_VIRTUALENV_BG $BULLETTRAIN_VIRTUALENV_FG $BULLETTRAIN_VIRTUALENV_PREFIX" $(pyenv version | sed -e 's/ (set.*$//' | tr '\n' ' ' | sed 's/.$//')"
     fi
   fi
 }
-
-# Virtualenv: current working virtualenv
-#prompt_virtualenv_old() {
-#  if [[ $BULLETTRAIN_VIRTUALENV_SHOW == false ]]; then
-#    return
-#  fi
-
-#  local virtualenv_path="$VIRTUAL_ENV"
-#  if [[ -n $virtualenv_path && -n $VIRTUAL_ENV_DISABLE_PROMPT ]]; then
-#    prompt_segment $BULLETTRAIN_VIRTUALENV_BG $BULLETTRAIN_VIRTUALENV_FG $BULLETTRAIN_VIRTUALENV_PREFIX" $(basename $virtualenv_path)"
-#  elif which pyenv &> /dev/null; then
-#    prompt_segment $BULLETTRAIN_VIRTUALENV_BG $BULLETTRAIN_VIRTUALENV_FG $BULLETTRAIN_VIRTUALENV_PREFIX" $(pyenv version | sed -e 's/ (set.*$//' | tr '\n' ' ' | sed 's/.$//')"
-#  fi
-#}
 
 # NVM: Node version manager
 prompt_nvm() {

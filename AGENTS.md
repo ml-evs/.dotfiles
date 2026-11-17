@@ -37,6 +37,12 @@ Personal dotfiles for Matthew Evans on Manjaro Linux. The repo lives at
 - **Password manager**: `rbw` (not the official `bw` — Node-CLI startup tax
   was unworkable in scripts). Agent unlocked once per boot, 30-day session.
   Possible Vaultwarden self-hosting move on the horizon.
+- **Claude Code**: sandboxed with bwrap. `claude/managed-settings.json` is the
+  policy, installed as a root-owned copy (not a symlink) at
+  `/etc/claude-code/managed-settings.json`; re-run `sudo install` after editing.
+  `claude/settings.json` is symlinked to `~/.claude/settings.json` and holds
+  the home read block, allow rules and hooks. Don't add a repo or its parent to
+  `allowRead`: it makes the session's own directory read-only and bwrap fails.
 
 ## Conventions
 

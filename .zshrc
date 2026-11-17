@@ -126,8 +126,17 @@ workon () {
 export RUFF_EXPERIMENTAL_FORMATTER=1
 
 export NVM_DIR="$HOME/.nvm"
-[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # This loads nvm
-[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
+[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh" --no-use  # This loads nvm
+# --no-use skips nvm's slow default-version lookup, so put the default node on PATH directly
+if [ -s "$NVM_DIR/alias/default" ]; then
+    _nvm_node=("$NVM_DIR"/versions/node/"$(<"$NVM_DIR/alias/default")"(|.*)(N/nOn))
+    if (( $#_nvm_node )); then
+        export PATH="$_nvm_node[1]/bin:$PATH"
+    else
+        nvm use default --silent
+    fi
+    unset _nvm_node
+fi
 
 GPG_TTY=$(tty)
 
@@ -165,6 +174,8 @@ alias please="sudo"
 alias bw=rbw
 
 source $HOME/.dotfiles/zshrc.global
+# After oh-my-zsh, otherwise this runs its own extra compinit
+[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
 #autoload -U compinit && compinit
 . "$HOME/.cargo/env"
 
