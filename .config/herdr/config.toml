@@ -60,13 +60,15 @@ pane_gaps = false
 [ui.sidebar.spaces]
 rows = [["state_icon", "branch", "git_status"], ["workspace"]]
 
-# Agent rows: repo (workspace) and what the agent is doing; no machine ("Local"), agent kind
-# ("Claude") or tab name (never set by hand, so meaningless)
+# Agent rows: lead with what the agent is doing (Claude Code sets the terminal title to its
+# own summary of the session; _stripped drops the spinner glyph), then the repo (workspace).
+# Workspace first made every agent in one workspace look identical. No machine ("Local"),
+# agent kind ("Claude") or tab name (never set by hand, so meaningless).
 [ui.sidebar.agents]
-rows = [["state_icon", "workspace"], ["terminal_title_stripped"]]
+rows = [["state_icon", "terminal_title_stripped"], ["workspace"]]
 
 [ui.sidebar.agents.rows_by_agent]
-claude = [["state_icon", "workspace"], ["terminal_title_stripped"]]
+claude = [["state_icon", "terminal_title_stripped"], ["workspace"]]
 
 [ui.toast]
 delivery = "off"

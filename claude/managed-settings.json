@@ -2,6 +2,18 @@
   "permissions": {
     "blockReadsOutsideWorkingDirectories": true,
     "deny": [
+      "Read(**/*.tfstate)",
+      "Read(**/*.tfstate.*)",
+      "Read(**/.terraform/**)",
+      "Read(**/*.tfvars)",
+      "Read(**/.vault-pass*)",
+      "Read(**/*kubeconfig*)",
+      "Read(**/*.key)",
+      "Read(**/*.p12)",
+      "Read(**/*.pfx)",
+      "Read(**/secrets.yml)",
+      "Read(**/secrets.yaml)",
+      "Read(**/credentials.json)",
       "Edit(~/.claude/settings.json)",
       "Edit(~/.claude/settings.local.json)",
       "Edit(~/.dotfiles/claude/settings.json)",
@@ -79,14 +91,15 @@
     "allowUnsandboxedCommands": false,
     "autoAllowBashIfSandboxed": true,
     "excludedCommands": [
-      "gh *",
-      "docker *"
+      "gh *"
     ],
     "network": {
       "strictAllowlist": true,
       "allowAllUnixSockets": false,
       "allowedDomains": [
         "github.com",
+        "api.github.com",
+        "llm.hpc.cam.ac.uk",
         "*.githubusercontent.com",
         "wikis.ch.cam.ac.uk",
         "pypi.org",
@@ -145,16 +158,7 @@
         { "name": "DBUS_SESSION_BUS_ADDRESS", "mode": "deny" },
         { "name": "SWAYSOCK", "mode": "deny" },
         { "name": "I3SOCK", "mode": "deny" },
-        { "name": "ALACRITTY_SOCKET", "mode": "deny" },
-        { "name": "AVNOS_DATALAB_API_KEY", "mode": "deny" },
-        { "name": "CAMSUNLAB_DATALAB_API_KEY", "mode": "deny" },
-        { "name": "CLIFFE_DATALAB_API_KEY", "mode": "deny" },
-        { "name": "DEMO_DATALAB_API_KEY", "mode": "deny" },
-        { "name": "GREY_DATALAB_API_KEY", "mode": "deny" },
-        { "name": "MRLUCSB_DATALAB_API_KEY", "mode": "deny" },
-        { "name": "UH_DATALAB_API_KEY", "mode": "deny" },
-        { "name": "CLIFFE_CHEMINVENTORY_KEY", "mode": "deny" },
-        { "name": "GREY_CHEMINVENTORY_KEY", "mode": "deny" }
+        { "name": "ALACRITTY_SOCKET", "mode": "deny" }
       ]
     }
   }

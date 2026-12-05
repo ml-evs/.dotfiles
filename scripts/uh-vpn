@@ -21,9 +21,14 @@ fi
 
 uuid=$(nmcli -g connection.uuid connection show "$con")
 
+# UH_VPN_DEBUG=1 shows the auth dialog's openconnect log.
+dlg_err=/dev/null
+[[ -n ${UH_VPN_DEBUG:-} ]] && dlg_err=/dev/stderr
+
 coproc DLG {
     /usr/lib/nm-openconnect-auth-dialog -u "$uuid" -n "$con" \
-        -s org.freedesktop.NetworkManager.openconnect -i 2>/dev/null
+        -s org.freedesktop.NetworkManager.openconnect -i \
+        2>"$dlg_err"
 }
 
 # Feed the connection's vpn.data ("k = v, k = v, ...") as DATA_KEY/DATA_VAL.

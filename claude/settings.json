@@ -25,18 +25,41 @@
       "Bash(make *)",
       "Bash(yarn lint *)",
       "Bash(git add *)",
-      "Bash(gh run list *)",
-      "Bash(gh run view *)",
+      "Bash(gh api *)",
+      "Bash(gh status *)",
+      "Bash(gh auth status *)",
+      "Bash(gh search *)",
       "Bash(gh pr list *)",
       "Bash(gh pr view *)",
       "Bash(gh pr checks *)",
       "Bash(gh pr diff *)",
-      "Bash(gh issue view *)",
+      "Bash(gh pr status *)",
       "Bash(gh issue list *)",
-      "Bash(gh api*)",
+      "Bash(gh issue view *)",
+      "Bash(gh issue status *)",
+      "Bash(gh run list *)",
+      "Bash(gh run view *)",
+      "Bash(gh run watch *)",
+      "Bash(gh workflow list *)",
+      "Bash(gh workflow view *)",
+      "Bash(gh release list *)",
+      "Bash(gh release view *)",
+      "Bash(gh repo view *)",
+      "Bash(gh repo list *)",
+      "Bash(gh label list *)",
+      "Bash(gh cache list *)",
+      "Bash(gh gist list *)",
+      "Bash(gh gist view *)",
+      "Bash(gh secret list *)",
+      "Bash(gh variable list *)",
+      "Bash(gh ruleset list *)",
+      "Bash(gh ruleset view *)",
       "Bash(dlwt *)",
       "WebFetch(domain:docs.ansible.com)",
       "WebFetch(domain:galaxy.ansible.com)"
+    ],
+    "additionalDirectories": [
+      "~/repos"
     ]
   },
   "model": "opus",
@@ -126,6 +149,16 @@
   },
   "sandbox": {
     "filesystem": {
+      "denyWrite": [
+        "~/repos/**/.git/hooks",
+        "~/repos/**/.git/config",
+        "~/repos/**/.claude",
+        "~/repos/**/.mcp.json",
+        "~/repos/**/.envrc",
+        "~/repos/**/.vscode",
+        "~/repos/**/.idea",
+        "~/repos/**/.pre-commit-config.yaml"
+      ],
       "denyRead": [
         "~"
       ],
@@ -134,6 +167,7 @@
         "~/.claude/shell-snapshots",
         "~/.config/git",
         "~/.config/uv",
+        "~/.config/gh",
         "~/.dotfiles/.gitconfig",
         "~/.dotfiles/.gitignore",
         "~/.dotfiles/.pip",
@@ -162,6 +196,5 @@
   "switchModelsOnFlag": true,
   "autoContinueAtUsageLimit": false,
   "autoScrollEnabled": false,
-  "agentPushNotifEnabled": true,
-  "voiceEnabled": true
+  "agentPushNotifEnabled": true
 }
