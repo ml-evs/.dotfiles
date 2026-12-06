@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""git review: step through a branch's commits one at a time, oldest first.
+
+  git review [BASE]       review BASE..HEAD (default BASE: origin/main, else main)
+  git review --all [BASE] also revisit commits that already have a verdict
+  git review --show       print the review file and exit
+
+Each commit opens in git's pager (delta, if configured). When you quit the pager, pick:
+
+  o  ok            n  needs work     q  question      (n and q ask for a note)
+  s  skip          b  back           v  view again
+  d  open in nvim (diffview)         x  stop (progress is kept)
+
+Verdicts go to <git-dir>/review/<branch>.md, one section per commit (short sha + subject),
+so an agent working in the same checkout can read them and answer with fixup commits.
+Commits that already have a verdict are skipped on the next run, which makes the loop:
+review, agent adds fixups, `git review` again shows only the new commits.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import os
+import re
+import subprocess
+import sys
+import termios
+import tty
+from pathlib import Path
+
+VERDICTS = {"o": "ok", "n": "needs work", "q": "question"}
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def git_ok(*args: str) -> bool:
+    return subprocess.run(["git", *args], capture_output=True).returncode == 0
+
+
+def default_base() -> str:
+    for ref in ("origin/main", "main", "origin/master", "master"):
+        if git_ok("rev-parse", "--verify", "--quiet", ref):
+            return ref
+    sys.exit("git review: no main/master branch found; pass a base, e.g. `git review origin/develop`")
+
+
+def getkey(prompt: str) -> str:
+    print(prompt, end="", flush=True)
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    try:
+        tty.setraw(fd)
+        ch = sys.stdin.read(1)
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+    print(ch if ch.isprintable() else "")
+    if ch in ("\x03", "\x04"):  # ctrl-c / ctrl-d
+        raise KeyboardInterrupt
+    return ch.lower()
+
+
+def read_note(kind: str) -> str:
+    print(f"Note for {kind} (empty line to finish):")
+    lines = []
+    while True:
+        try:
+            line = input("  > ")
+        except EOFError:
+            break
+        if not line:
+            break
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def load_reviewed(path: Path) -> dict[str, str]:
+    """Short sha -> verdict, from the section headers already in the file."""
+    reviewed = {}
+    if path.exists():
+        current = None
+        for line in path.read_text().splitlines():
+            m = re.match(r"^## ([0-9a-f]{7,40}) ", line)
+            if m:
+                current = m.group(1)
+            elif current and line.startswith("verdict: "):
+                reviewed[current] = line.removeprefix("verdict: ")
+                current = None
+    return reviewed
+
+
+def append_section(path: Path, sha: str, subject: str, verdict: str, note: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as f:
+        f.write(f"\n## {sha} {subject}\nverdict: {verdict}\n")
+        if note:
+            f.write(note + "\n")
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    revisit = "--all" in args
+    show_only = "--show" in args
+    if "-h" in args or "--help" in args:
+        print(__doc__)
+        return
+    args = [a for a in args if not a.startswith("--")]
+
+    git_dir = Path(git("rev-parse", "--absolute-git-dir"))
+    branch = git("rev-parse", "--abbrev-ref", "HEAD")
+    review_file = git_dir / "review" / (branch.replace("/", "__") + ".md")
+
+    if show_only:
+        print(review_file.read_text() if review_file.exists() else f"No review yet ({review_file})")
+        return
+
+    base = args[0] if args else default_base()
+    shas = git("rev-list", "--reverse", f"{base}..HEAD").split()
+    if not shas:
+        print(f"No commits in {base}..HEAD")
+        return
+
+    if not review_file.exists():
+        review_file.parent.mkdir(parents=True, exist_ok=True)
+        review_file.write_text(
+            f"# Review of {branch}\n"
+            f"Base {base}, started {dt.datetime.now():%Y-%m-%d %H:%M}. Newest verdict for a commit wins.\n"
+        )
+
+    reviewed = load_reviewed(review_file)
+    commits = []
+    for full in shas:
+        short = git("rev-parse", "--short", full)
+        subject = git("show", "-s", "--format=%s", full)
+        commits.append((full, short, subject))
+    todo = [c for c in commits if revisit or c[1] not in reviewed]
+    done_before = len(commits) - len(todo)
+    if not todo:
+        print(f"All {len(commits)} commits in {base}..HEAD already reviewed. `git review --all` to revisit.")
+        print(f"Review file: {review_file}")
+        return
+    if done_before:
+        print(f"Skipping {done_before} commit(s) already reviewed; {len(todo)} to go.")
+
+    i = 0
+    show = True
+    try:
+        while 0 <= i < len(todo):
+            full, short, subject = todo[i]
+            if show:
+                subprocess.run(["git", "show", "--stat", "--patch", full])
+            pos = commits.index(todo[i]) + 1
+            key = getkey(
+                f"[{pos}/{len(commits)}] {short} {subject}\n"
+                "  o ok  n needs work  q question  s skip  b back  v view  d nvim  x stop: "
+            )
+            show = True
+            if key in VERDICTS:
+                verdict = VERDICTS[key]
+                note = read_note(verdict) if key in ("n", "q") else ""
+                append_section(review_file, short, subject, verdict, note)
+                i += 1
+            elif key == "s":
+                i += 1
+            elif key == "b":
+                i = max(i - 1, 0)
+            elif key == "v":
+                pass
+            elif key == "d":
+                subprocess.run(["nvim", "-c", f"DiffviewOpen {full}^!"])
+                show = False
+            elif key == "x":
+                break
+            else:
+                show = False
+    except KeyboardInterrupt:
+        print()
+    print(f"Review file: {review_file}")
+
+
+if __name__ == "__main__":
+    main()
