@@ -1,26 +1,28 @@
 #!/usr/bin/env python3
-"""git review: step through a branch's commits one at a time, oldest first.
+"""git review: step through a branch's commits one at a time, oldest first, file by file.
 
   git review [BASE]       review BASE..HEAD (default BASE: origin/main, else main)
   git review --all [BASE] also revisit commits that already have a verdict
   git review --show       print the review file and exit
 
-Each commit opens in git's pager (delta, if configured). When you quit the pager, pick:
+Each commit opens on an overview (message and --stat), then each changed file in turn,
+all in git's pager (delta, if configured). When you quit the pager, pick:
 
-  o  ok            n  needs work     q  question      (n and q ask for a note)
-  s  skip          b  back           v  view again
-  d  open in nvim (diffview)         x  stop (progress is kept)
+  space/enter  next file      p  previous file   a  whole commit at once
+  c  comment on this file     v  view again      d  open in nvim (diffview, this file)
+  o  ok    n  needs work    q  question          (verdict for the whole commit, any time;
+                                                  n and q ask for a note)
+  s  skip commit    b  back to previous commit   x  stop (progress is kept)
 
-Verdicts go to <git-dir>/review/<branch>.md, one section per commit (short sha + subject),
-so an agent working in the same checkout can read them and answer with fixup commits.
-Commits that already have a verdict are skipped on the next run, which makes the loop:
-review, agent adds fixups, `git review` again shows only the new commits.
+Verdicts and file comments go to <git-dir>/review/<branch>.md, one section per commit
+(short sha + subject), so an agent working in the same checkout can read them and answer
+with fixup commits. Commits that already have a verdict are skipped on the next run, which
+makes the loop: review, agent adds fixups, `git review` again shows only the new commits.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import os
 import re
 import subprocess
 import sys
@@ -29,6 +31,7 @@ import tty
 from pathlib import Path
 
 VERDICTS = {"o": "ok", "n": "needs work", "q": "question"}
+OVERVIEW = -1  # file index for the commit overview page
 
 
 def git(*args: str) -> str:
@@ -55,14 +58,16 @@ def getkey(prompt: str) -> str:
         ch = sys.stdin.read(1)
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
-    print(ch if ch.isprintable() else "")
+    print(ch if ch.isprintable() and ch != " " else "")
     if ch in ("\x03", "\x04"):  # ctrl-c / ctrl-d
         raise KeyboardInterrupt
+    if ch in ("\r", "\n"):
+        return " "
     return ch.lower()
 
 
-def read_note(kind: str) -> str:
-    print(f"Note for {kind} (empty line to finish):")
+def read_note(what: str) -> str:
+    print(f"{what} (empty line to finish):")
     lines = []
     while True:
         try:
@@ -76,7 +81,7 @@ def read_note(kind: str) -> str:
 
 
 def load_reviewed(path: Path) -> dict[str, str]:
-    """Short sha -> verdict, from the section headers already in the file."""
+    """Short sha -> verdict, from the sections already in the file (newest wins)."""
     reviewed = {}
     if path.exists():
         current = None
@@ -90,21 +95,32 @@ def load_reviewed(path: Path) -> dict[str, str]:
     return reviewed
 
 
-def append_section(path: Path, sha: str, subject: str, verdict: str, note: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+def append_section(path: Path, sha: str, subject: str, verdict: str, note: str,
+                   file_comments: dict[str, str]) -> None:
     with path.open("a") as f:
         f.write(f"\n## {sha} {subject}\nverdict: {verdict}\n")
         if note:
             f.write(note + "\n")
+        for file, comment in file_comments.items():
+            lines = comment.splitlines()
+            f.write(f"- `{file}`: {lines[0]}\n")
+            for extra in lines[1:]:
+                f.write(f"  {extra}\n")
+
+
+def changed_files(sha: str) -> list[str]:
+    # --root so the first commit of a repo lists its files too; -m would split merges
+    out = git("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", sha)
+    return out.splitlines()
 
 
 def main() -> None:
     args = sys.argv[1:]
-    revisit = "--all" in args
-    show_only = "--show" in args
     if "-h" in args or "--help" in args:
         print(__doc__)
         return
+    revisit = "--all" in args
+    show_only = "--show" in args
     args = [a for a in args if not a.startswith("--")]
 
     git_dir = Path(git("rev-parse", "--absolute-git-dir"))
@@ -135,45 +151,85 @@ def main() -> None:
         subject = git("show", "-s", "--format=%s", full)
         commits.append((full, short, subject))
     todo = [c for c in commits if revisit or c[1] not in reviewed]
-    done_before = len(commits) - len(todo)
     if not todo:
         print(f"All {len(commits)} commits in {base}..HEAD already reviewed. `git review --all` to revisit.")
         print(f"Review file: {review_file}")
         return
-    if done_before:
-        print(f"Skipping {done_before} commit(s) already reviewed; {len(todo)} to go.")
+    if len(todo) < len(commits):
+        print(f"Skipping {len(commits) - len(todo)} commit(s) already reviewed; {len(todo)} to go.")
 
     i = 0
-    show = True
     try:
         while 0 <= i < len(todo):
             full, short, subject = todo[i]
-            if show:
-                subprocess.run(["git", "show", "--stat", "--patch", full])
             pos = commits.index(todo[i]) + 1
-            key = getkey(
-                f"[{pos}/{len(commits)}] {short} {subject}\n"
-                "  o ok  n needs work  q question  s skip  b back  v view  d nvim  x stop: "
-            )
+            files = changed_files(full)
+            comments: dict[str, str] = {}
+            f = OVERVIEW
             show = True
-            if key in VERDICTS:
-                verdict = VERDICTS[key]
-                note = read_note(verdict) if key in ("n", "q") else ""
-                append_section(review_file, short, subject, verdict, note)
-                i += 1
-            elif key == "s":
-                i += 1
-            elif key == "b":
-                i = max(i - 1, 0)
-            elif key == "v":
-                pass
-            elif key == "d":
-                subprocess.run(["nvim", "-c", f"DiffviewOpen {full}^!"])
-                show = False
-            elif key == "x":
-                break
-            else:
-                show = False
+            next_commit = None  # set to the new commit index when leaving this commit
+            while next_commit is None:
+                if show:
+                    if f == OVERVIEW:
+                        subprocess.run(["git", "show", "--stat", "--format=fuller", "--no-patch", full])
+                        subprocess.run(["git", "show", "--stat", "--format=", full])
+                    else:
+                        subprocess.run(["git", "show", "--format=", full, "--", files[f]])
+                show = True
+                where = "overview" if f == OVERVIEW else f"file {f + 1}/{len(files)}: {files[f]}"
+                last = f == len(files) - 1
+                key = getkey(
+                    f"[{pos}/{len(commits)}] {short} {subject} | {where}"
+                    + (f" | {len(comments)} comment(s)" if comments else "")
+                    + ("\n  (last file: give a verdict)" if last else "")
+                    + "\n  spc next  p prev  a all  c comment  v view  d nvim"
+                    "  |  o ok  n needs work  q question  s skip  b back  x stop: "
+                )
+                if key == " ":
+                    if last:
+                        show = False
+                    else:
+                        f += 1
+                elif key == "p":
+                    if f > OVERVIEW:
+                        f -= 1
+                    else:
+                        show = False
+                elif key == "a":
+                    subprocess.run(["git", "show", "--stat", "--patch", full])
+                    show = False
+                elif key == "c":
+                    if f == OVERVIEW:
+                        print("Comments are per file; use n or q for a note on the whole commit.")
+                    else:
+                        note = read_note(f"Comment on {files[f]}")
+                        if note:
+                            comments[files[f]] = note
+                    show = False
+                elif key == "v":
+                    pass
+                elif key == "d":
+                    cmd = f"DiffviewOpen {full}^!"
+                    if f != OVERVIEW:
+                        cmd += f" --selected-file={files[f]}"
+                    subprocess.run(["nvim", "-c", cmd])
+                    show = False
+                elif key in VERDICTS:
+                    verdict = VERDICTS[key]
+                    note = read_note(f"Note for {verdict}") if key in ("n", "q") else ""
+                    append_section(review_file, short, subject, verdict, note, comments)
+                    next_commit = i + 1
+                elif key == "s":
+                    next_commit = i + 1
+                elif key == "b":
+                    next_commit = max(i - 1, 0)
+                elif key == "x":
+                    next_commit = len(todo)
+                else:
+                    show = False
+            if comments and key in ("s", "b", "x"):
+                print(f"Note: {len(comments)} file comment(s) on {short} were not saved (no verdict given).")
+            i = next_commit
     except KeyboardInterrupt:
         print()
     print(f"Review file: {review_file}")

@@ -1,0 +1,17 @@
+# tuicr config (https://github.com/agavra/tuicr/blob/main/docs/CONFIG.md)
+
+# Match nvim (`colorscheme tokyonight-storm`) and herdr (tokyo-night). The terminal background
+# shows through, as in nvim with vim-transparent (transparent_background is the default).
+theme = "tokyo-night-storm"
+
+# `e` / `:edit` opens the file under the cursor here
+editor = "nvim"
+
+# Exports go to tuicr-to-claude, which saves the review in the reviewed checkout's git dir, for
+# `/wtr` in the Claude session that owns it (`TUICR_NEW_CLAUDE=1 tuicr` starts a new Claude in
+# this pane instead). Nothing is sent without saying so: `:wq` / `:x` ask
+# first (answer no to just save), `y` / `:clip` export straight away, and `ZZ` exports without
+# asking (tuicr's own rule for "ask"). This replaces the normal clipboard copy; comment out
+# clipboard_command to get it back.
+copy_on_quit = "ask"
+clipboard_command = "tuicr-to-claude"

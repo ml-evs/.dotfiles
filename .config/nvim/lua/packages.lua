@@ -8,6 +8,7 @@ require "paq" {
     "hrsh7th/nvim-cmp";
     "jpwol/thorn.nvim";
     "tpope/vim-fugitive";
+    "sindrets/diffview.nvim";
     "lewis6991/gitsigns.nvim";
     "scottmckendry/cyberdream.nvim";
     "nvim-lua/plenary.nvim";

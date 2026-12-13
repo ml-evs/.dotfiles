@@ -9,7 +9,7 @@ local function get_py_venv()
 		segment = string.format("%s", os.getenv("CONDA_DEFAULT_ENV"))
 	end
 
-	local version = io.popen("python --version"):read("*all")
+	local version = io.popen("(python --version || python3 --version) 2>/dev/null"):read("*all")
 	for token in string.gmatch(version, "[^%s]+") do
 		version = token
 	end
@@ -26,8 +26,8 @@ end
 local lsp_info = {
 	function()
 		local msg = "No Active Lsp"
-		local buf_ft = vim.api.nvim_buf_get_option(0, "filetype")
-		local clients = vim.lsp.get_active_clients()
+		local buf_ft = vim.bo.filetype
+		local clients = vim.lsp.get_clients()
 		if next(clients) == nil then
 			return msg
 		end

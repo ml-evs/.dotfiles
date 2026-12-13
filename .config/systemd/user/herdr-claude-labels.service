@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep herdr's sidebar labels for Claude Code sessions current
+
+[Service]
+ExecStart=%h/.dotfiles/scripts/herdr-claude-labels
+# herdr and claude live in ~/.local/bin, which user services don't get by default
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

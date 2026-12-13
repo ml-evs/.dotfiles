@@ -55,6 +55,12 @@ surface1 = "#7f849c"
 status_indicators = "symbols"
 # split panes share one divider instead of each drawing its own border with a gap between
 pane_gaps = false
+# ...and no frame around the outside of the pane area either (tmux-style splitters only)
+pane_outer_borders = false
+# no tab row while a workspace has only one tab
+hide_tab_bar_when_single_tab = true
+# narrower than the default 26 columns; herdr still widens it for long workspace names
+sidebar_width = 20
 
 # Worktrees of one repo all get the repo's name, so lead with the branch instead
 [ui.sidebar.spaces]
@@ -64,11 +70,13 @@ rows = [["state_icon", "branch", "git_status"], ["workspace"]]
 # own summary of the session; _stripped drops the spinner glyph), then the repo (workspace).
 # Workspace first made every agent in one workspace look identical. No machine ("Local"),
 # agent kind ("Claude") or tab name (never set by hand, so meaningless).
+# Claude picks that title once and never updates it, so for Claude show $topic instead, which
+# scripts/herdr-claude-labels keeps current. It is blank wherever that service isn't running.
 [ui.sidebar.agents]
 rows = [["state_icon", "terminal_title_stripped"], ["workspace"]]
 
 [ui.sidebar.agents.rows_by_agent]
-claude = [["state_icon", "terminal_title_stripped"], ["workspace"]]
+claude = [["state_icon", "$topic"], ["workspace"]]
 
 [ui.toast]
 delivery = "off"

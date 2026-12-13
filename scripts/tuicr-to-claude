@@ -1,0 +1,17 @@
+#!/bin/sh
+# tuicr's clipboard_command: receives the exported review on stdin (on `y`/`:clip`, and on
+# `:wq` when you answer yes). Only saves it: tuicr still owns the terminal here, and gives this
+# 5 seconds.
+#
+# Saved twice: in the reviewed checkout's own git dir (`.git/worktrees/<name>/tuicr-reviews/`
+# for a worktree, so never committed), where `/wtr` in that checkout's Claude picks it up; and
+# in ~/.local/state/tuicr-reviews, which the `tuicr` shell function (scripts/tuicr.sh) watches.
+set -e
+dir="${XDG_STATE_HOME:-$HOME/.local/state}/tuicr-reviews"
+mkdir -p "$dir"
+file="$dir/$(date +%Y%m%d-%H%M%S).md"
+cat > "$file"
+if gitdir=$(git rev-parse --absolute-git-dir 2>/dev/null); then
+    mkdir -p "$gitdir/tuicr-reviews"
+    cp "$file" "$gitdir/tuicr-reviews/"
+fi
