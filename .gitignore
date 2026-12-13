@@ -10,5 +10,6 @@ spell
 undo
 .pre-commit
 .ansible
+*.pyc
 
 **/.claude/.cc-writes/
