@@ -5,6 +5,13 @@
 [claude]
     appname = "Claude Code"
     script = /home/mevans/.config/dunst/sound.sh
+    set_stack_tag = claude
+# herdr's own notifications (delivery = "system"). Sharing a stack tag means each one replaces
+# the last, so at most one is waiting after time away; it times out once I'm active again.
+[herdr]
+    appname = "Herdr"
+    script = /home/mevans/.config/dunst/sound.sh
+    set_stack_tag = claude
 
 [urgency_low]
     background = "#282828"

@@ -59,14 +59,15 @@ pane_gaps = false
 pane_outer_borders = false
 # no tab row while a workspace has only one tab
 hide_tab_bar_when_single_tab = true
-# narrower than the default 26 columns; herdr still widens it for long workspace names
-sidebar_width = 20
+# wide enough for the agent labels (the default maximum is 36)
+sidebar_width = 40
+sidebar_max_width = 60
 
-# Space rows: my name for the workspace (or herdr's generated one) first, branch and
-# git status underneath
+# Space rows: just the name, so the machine/workspace list stays short and the agents get the room
 [ui.sidebar.spaces]
-rows = [["state_icon", "workspace"], ["branch", "git_status"]]
+rows = [["state_icon", "workspace"]]
 
+# The machine is shown on Claude rows below only when it isn't this one.
 # Agent rows: lead with what the agent is doing (Claude Code sets the terminal title to its
 # own summary of the session; _stripped drops the spinner glyph). No machine ("Local"),
 # agent kind ("Claude") or tab name (never set by hand, so meaningless).
@@ -80,10 +81,11 @@ rows = [["state_icon", "terminal_title_stripped"], ["workspace"]]
 # - $repo, $branch: Claude starts from a top directory and picks its own repo, so the workspace
 #   is the same for every agent. claude/hooks/herdr-repo-token.sh reports what it's touching.
 [ui.sidebar.agents.rows_by_agent]
-claude = [["state_icon", "$topic"], ["$age", { token = "$repo", fg = "#7aa2f7" }, { token = "$branch", dim = true }]]
+claude = [["state_icon", "$topic"], ["$age", { token = "machine", fg = "#bb9af7", rules = [{ equals = "Local", hide = true }] }, { token = "$repo", fg = "#7aa2f7" }, { token = "$branch", dim = true }]]
 
 [ui.toast]
-delivery = "off"
+# via notify-send, so dunst plays the PDA chime ([herdr] rule in .config/dunst/dunstrc)
+delivery = "system"
 
 [ui.sound]
 enabled = false
