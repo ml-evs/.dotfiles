@@ -120,4 +120,12 @@ else
     sudo install -D -o root -g root -m 644 $HOME/.dotfiles/claude/managed-settings.json /etc/claude-code/managed-settings.json
     yes | sudo pacman -S bubblewrap socat
 
+    echo "Setting up herdr..."
+    mkdir -p $HOME/.local/bin $HOME/.config/systemd/user
+    [ -e $HOME/.config/herdr ] || ln -s $HOME/.dotfiles/.config/herdr $HOME/.config/herdr
+    ln -sfn $HOME/.dotfiles/scripts/cs $HOME/.local/bin/cs
+    # Labels and sorts Claude sessions in the sidebar; run it on every machine that hosts sessions
+    ln -sfn $HOME/.dotfiles/.config/systemd/user/herdr-claude-labels.service $HOME/.config/systemd/user/herdr-claude-labels.service
+    systemctl --user enable --now herdr-claude-labels.service
+
 fi

@@ -203,3 +203,7 @@ anav() {
     (cd "$repo" && ANAV_REPO=${repo:t} uv run --with ansible-navigator ansible-navigator run ansible/playbook.yml \
         --vault-password-file=./.vault-pass.sh -i ansible/inventory.yml ${tags:+--tags=${(j:,:)tags}})
 }
+
+
+# Added by Antigravity CLI installer
+export PATH="/home/mevans/.local/bin:$PATH"

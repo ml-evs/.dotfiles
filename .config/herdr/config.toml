@@ -76,10 +76,11 @@ rows = [["state_icon", "terminal_title_stripped"], ["workspace"]]
 # Claude rows use tokens reported on the machine the session runs on:
 # - $topic: Claude picks its title once and never updates it, so scripts/herdr-claude-labels
 #   keeps this current instead. Blank wherever that service isn't running.
+# - $age: time since the last message, from the same service, which also sorts agents by it.
 # - $repo, $branch: Claude starts from a top directory and picks its own repo, so the workspace
 #   is the same for every agent. claude/hooks/herdr-repo-token.sh reports what it's touching.
 [ui.sidebar.agents.rows_by_agent]
-claude = [["state_icon", "$topic"], [{ token = "$repo", fg = "#7aa2f7" }, { token = "$branch", dim = true }]]
+claude = [["state_icon", "$topic"], ["$age", { token = "$repo", fg = "#7aa2f7" }, { token = "$branch", dim = true }]]
 
 [ui.toast]
 delivery = "off"

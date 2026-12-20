@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""cs: every Claude Code session on this machine, most recent activity first.
+
+  cs [filter words]   list, then pick a number to open
+  cs -l [filter]      list only        cs -n 100   show more (default 30)
+  cs --gather 3       put every session from the last 3 days in one herdr workspace
+                      (shows the plan and asks first; closes nothing)
+  cs --archived       list archived sessions
+
+At the prompt: "7" opens, "a 7 9-12" archives, "u 7" unarchives. Archiving only hides
+a session from cs; a running one stays listed until it closes. Titling a session
+"[ARCHIVED] ..." (/rename, or from the app) does the same.
+
+Opening does the right thing for where the session is now:
+  herdr pane -> focus it | background -> claude attach | otherwise -> claude --resume
+Inside herdr, sessions open in a new named tab.
+"""
+import argparse, glob, json, os, re, shlex, subprocess, sys, time
+
+CHUNK = 128 * 1024
+TAG = "[archived]"
+
+
+def run_json(*cmd, env=None):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=10, env=env)
+        if p.returncode and cmd[1:3] in (("pane", "move"), ("tab", "create"), ("workspace", "create")):
+            print(f"{shlex.join(cmd)}\n  {p.stderr.strip()[:400]}", file=sys.stderr)
+        return json.loads(p.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def archive_path():
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(base, "cs", "archived.json")
+
+
+def read_archive():
+    try:
+        with open(archive_path()) as f:
+            return set(json.load(f))
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError, TypeError) as e:
+        sys.exit(f"cs: cannot read {archive_path()}: {e}")
+
+
+def write_archive(ids):
+    path = archive_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w") as f:
+        json.dump(sorted(ids), f, indent=0)
+    os.replace(path + ".tmp", path)
+
+
+def picks(text, found):
+    """Sessions named by e.g. "7 9-12"; None if any part is not a listed number."""
+    out = []
+    for part in text.replace(",", " ").split():
+        m = re.fullmatch(r"(\d+)(?:-(\d+))?", part)
+        lo, hi = (int(m[1]), int(m[2] or m[1])) if m else (0, 0)
+        if not 1 <= lo <= hi <= len(found):
+            return None
+        out += found[lo - 1:hi]
+    return out
+
+
+def set_archived(chosen, on):
+    ids = read_archive()
+    for s in chosen:
+        (ids.add if on else ids.discard)(s["id"])
+        note = ""
+        if on and (s["live"] or s["pane"]):
+            note = "  (still running: stays listed until it closes)"
+        elif not on and s["title"].lower().startswith(TAG):
+            note = "  (still hidden by its title: rename it to bring it back)"
+        print(f"{'archived' if on else 'unarchived'}: {s['title'][:60]}{note}")
+    write_archive(ids)
+
+
+def herdr_env(socket):
+    """Point the herdr CLI at one server, whichever session it belongs to."""
+    env = {k: v for k, v in os.environ.items() if k != "HERDR_SESSION"}
+    return {**env, "HERDR_SOCKET_PATH": socket}
+
+
+def herdr_panes():
+    """All agent panes in all running herdr sessions."""
+    out = []
+    for h in (run_json("herdr", "session", "list", "--json") or {}).get("sessions") or []:
+        if not h.get("running"):
+            continue
+        sock = h["socket_path"]
+        r = run_json("herdr", "agent", "list", env=herdr_env(sock)) or {}
+        for x in (r.get("result") or {}).get("agents") or []:
+            out.append({**x, "socket": sock, "session": h["name"]})
+    return out
+
+
+def pane_of_pid(pid):
+    """(socket, pane) from the environment herdr gave the process (Linux only)."""
+    try:
+        with open(f"/proc/{int(pid)}/environ", "rb") as f:
+            env = dict(v.split("=", 1) for v in f.read().decode(errors="replace").split("\0") if "=" in v)
+    except (OSError, TypeError, ValueError):
+        return None
+    return env.get("HERDR_SOCKET_PATH"), env.get("HERDR_PANE_ID")
+
+
+def panes_by_process(agents):
+    """Ask herdr what each pane is running, keyed by process ID and by the
+    session named in a `claude attach <id>`. Needed for moved panes, whose process
+    still carries the old pane ID, and for background sessions, which run elsewhere."""
+    out = {}
+    for x in agents:
+        r = run_json("herdr", "pane", "process-info", "--pane", x["pane_id"], env=herdr_env(x["socket"])) or {}
+        info = (r.get("result") or {}).get("process_info") or {}
+        for proc in info.get("foreground_processes") or []:
+            out[proc.get("pid")] = x
+            argv = proc.get("argv") or []
+            if "attach" in argv[:-1]:
+                out[argv[argv.index("attach") + 1]] = x
+    return out
+
+
+def find_process(procs, live):
+    keys = (live.get("pid"), live.get("id"), live.get("sessionId"))
+    return next((procs[k] for k in keys if k and k in procs), None)
+
+
+def clean(text):
+    text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", str(text))
+    return " ".join("".join(c if c.isprintable() else " " for c in text).split())
+
+
+def records(path):
+    """Yield records from the head and tail only: transcripts can be huge."""
+    with open(path, "rb") as f:
+        data = f.read(CHUNK)
+        size = os.fstat(f.fileno()).st_size
+        if size > CHUNK:
+            f.seek(max(CHUNK, size - CHUNK))
+            data += b"\n" + f.read()
+    for line in data.splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict):
+            yield r
+
+
+def prompt_text(r):
+    if r.get("type") != "user" or r.get("isMeta") or not isinstance(r.get("message"), dict):
+        return ""
+    c = r["message"].get("content")
+    if isinstance(c, list):
+        c = " ".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
+    c = clean(c or "")
+    return "" if c.startswith("<") else c
+
+
+def load(path):
+    s = {"id": os.path.basename(path)[:-6], "cwd": "", "when": os.path.getmtime(path)}
+    custom = ai = first = ""
+    for r in records(path):
+        s["cwd"] = s["cwd"] or r.get("cwd") or ""
+        custom = r.get("customTitle") or custom
+        ai = r.get("aiTitle") or ai
+        first = first or prompt_text(r)
+    s["title"] = clean(custom or ai or first)
+    return s if s["title"] else None
+
+
+def age(t):
+    d = max(0, time.time() - t)
+    for unit, n in (("d", 86400), ("h", 3600), ("m", 60)):
+        if d >= n:
+            return f"{int(d // n)}{unit}"
+    return "now"
+
+
+def open_session(s):
+    sid, pane, live = s["id"], s["pane"], s["live"]
+    if pane:
+        run_json("herdr", "agent", "focus", pane["pane_id"], env=herdr_env(pane["socket"]))
+        if os.environ.get("HERDR_ENV") == "1":
+            if os.environ.get("HERDR_SOCKET_PATH") not in (None, pane["socket"]):
+                print(f"That pane is in another herdr session: herdr session attach {pane['session']}")
+            return
+        os.execvp("herdr", ["herdr", "session", "attach", pane["session"]])
+    if live.get("kind") == "background":
+        cmd = ["claude", "attach", live.get("id") or sid]
+    else:
+        if live:
+            print(f"Already running elsewhere (pid {live.get('pid')}), e.g. the app or another terminal.")
+            print("Opening it here too gives you two processes on one conversation.")
+            if input("Open anyway? [y/N] ").strip().lower() != "y":
+                return
+        cmd = ["claude", "--resume", sid]
+    cwd = s["cwd"] if os.path.isdir(s["cwd"]) else os.path.expanduser("~")
+    if os.environ.get("HERDR_ENV") == "1":
+        tab = run_json("herdr", "tab", "create", "--cwd", cwd, "--label", s["title"][:30], "--focus")
+        try:
+            new = tab["result"]["root_pane"]["pane_id"]
+        except (KeyError, TypeError):
+            sys.exit("cs: herdr could not create a tab")
+        os.execvp("herdr", ["herdr", "pane", "run", new, shlex.join(cmd)])
+    os.chdir(cwd)
+    os.execvp(cmd[0], cmd)
+
+
+def claude_root():
+    return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+
+
+def gather(found, days):
+    """Move live panes and resume closed sessions into one workspace of named tabs."""
+    sock = os.environ.get("HERDR_SOCKET_PATH")
+    if os.environ.get("HERDR_ENV") != "1" or not sock:
+        sys.exit("cs: run --gather from a pane inside herdr")
+    spaces = ((run_json("herdr", "workspace", "list") or {}).get("result") or {}).get("workspaces")
+    if spaces is None:
+        sys.exit("cs: herdr did not answer")
+    target = next((w["workspace_id"] for w in spaces if w["label"] == "claude"), None)
+    plan = []
+    for s in found:
+        if time.time() - s["when"] > days * 86400:
+            continue
+        if s["pane"]:
+            other = s["pane"]["socket"] != sock
+            here = s["pane"]["workspace_id"] == target
+            act = "skip (other herdr session)" if other else "skip (already there)" if here else "move"
+        elif s["live"].get("kind") == "background":
+            act = "attach"
+        else:
+            act = "skip (open outside herdr)" if s["live"] else "resume"
+        plan.append((act, s))
+        print(f"{act:27} {age(s['when']):>4}  {s['title'][:60]}")
+    todo = [(a, s) for a, s in plan if not a.startswith("skip")]
+    if not todo:
+        return print("Nothing to gather.")
+    new = sum(a != "move" for a, _ in todo)
+    print(f"\n{len(todo) - new} panes to move, {new} new Claude processes to start. Nothing will be closed.")
+    if input("Go ahead? [y/N] ").strip().lower() != "y":
+        return
+    for act, s in todo:
+        label = s["title"][:30]
+        try:
+            if act == "move":
+                where = (["--new-tab", "--workspace", target, "--label", label] if target
+                         else ["--new-workspace", "--label", "claude", "--tab-label", label])
+                r = run_json("herdr", "pane", "move", s["pane"]["pane_id"], *where, "--no-focus")
+                target = target or r["result"]["move_result"]["pane"]["workspace_id"]
+                r["result"]["move_result"]
+                continue
+            cwd = s["cwd"] if os.path.isdir(s["cwd"]) else os.path.expanduser("~")
+            if target:
+                r = run_json("herdr", "tab", "create", "--workspace", target, "--cwd", cwd, "--label", label, "--no-focus")
+            else:
+                r = run_json("herdr", "workspace", "create", "--cwd", cwd, "--label", "claude", "--no-focus")
+                target = r["result"]["workspace"]["workspace_id"]
+                subprocess.run(["herdr", "tab", "rename", r["result"]["tab"]["tab_id"], label], stdout=subprocess.DEVNULL)
+            cmd = ["claude", "attach", s["live"].get("id") or s["id"]] if act == "attach" else ["claude", "--resume", s["id"]]
+            subprocess.run(["herdr", "pane", "run", r["result"]["root_pane"]["pane_id"], shlex.join(cmd)],
+                           stdout=subprocess.DEVNULL, check=True)
+        except (KeyError, TypeError, subprocess.CalledProcessError):
+            print(f"failed: {act} {s['title'][:60]}")
+    rest = ((run_json("herdr", "workspace", "list") or {}).get("result") or {}).get("workspaces") or []
+    rest = [w for w in rest if w["workspace_id"] != target]
+    if rest:
+        print("\nLeft over. Look inside, then close the ones you don't need:")
+        for w in rest:
+            print(f"  herdr workspace close {w['workspace_id']:6} # {w['label']}, {w['pane_count']} panes")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("filter", nargs="*")
+    ap.add_argument("-l", "--list", action="store_true")
+    ap.add_argument("-n", type=int, default=30)
+    ap.add_argument("--archived", action="store_true")
+    ap.add_argument("--gather", type=float, metavar="DAYS")
+    a = ap.parse_args()
+
+    root = claude_root()
+    paths = sorted(glob.glob(f"{glob.escape(root)}/projects/*/*.jsonl"), key=os.path.getmtime, reverse=True)
+    live = {x.get("sessionId"): x for x in run_json("claude", "agents", "--json") or [] if isinstance(x, dict)}
+    agents = herdr_panes()
+    by_session = {x["agent_session"]["value"]: x for x in agents if x.get("agent_session")}
+    by_pane = {(x["socket"], x["pane_id"]): x for x in agents}
+
+    moved = None
+    archive = read_archive()
+
+    words = [w.lower() for w in a.filter]
+    found = []
+    for p in paths:
+        s = load(p)
+        if not s or not all(w in f"{s['title']} {s['cwd']}".lower() for w in words):
+            continue
+        s["live"] = live.get(s["id"]) or {}
+        pane = by_session.get(s["id"]) or by_pane.get(pane_of_pid(s["live"].get("pid"))) or {}
+        if not pane and s["live"]:
+            if moved is None:
+                moved = panes_by_process(agents)
+            pane = find_process(moved, s["live"]) or {}
+        s["pane"] = pane
+        hidden = s["id"] in archive or s["title"].lower().startswith(TAG)
+        running = s["live"] or pane
+        if hidden != a.archived and (a.archived or not running or a.gather is not None):
+            continue
+        s["state"] = pane.get("agent_status") or s["live"].get("status") or s["live"].get("state") or "-"
+        s["where"] = "herdr" if pane else s["live"].get("kind", "closed")
+        found.append(s)
+        if len(found) >= a.n:
+            break
+    if not found:
+        sys.exit("cs: no matching sessions")
+
+    if a.gather is not None:
+        try:
+            return gather(found, a.gather)
+        except (EOFError, KeyboardInterrupt):
+            return print("\nCancelled.")
+
+    width = max(20, os.get_terminal_size().columns - 62 if sys.stdout.isatty() else 60)
+    home = os.path.expanduser("~")
+    for i, s in enumerate(found, 1):
+        folder = os.path.basename(s["cwd"]) if s["cwd"] != home else "~"
+        print(f"{i:3} {age(s['when']):>4}  {s['state'][:8]:8} {s['where'][:11]:11} {folder[:22]:22}  {s['title'][:width]}")
+    if a.list:
+        return
+    try:
+        while choice := input("\nOpen #, a # to archive, u # to unarchive (Enter to quit): ").strip():
+            m = re.fullmatch(r"([au]?)\s*([\d\s,-]+)", choice, re.I)
+            chosen = picks(m[2], found) if m else None
+            if not chosen or (not m[1] and len(chosen) > 1):
+                print("Not understood. Examples: 7   a 7 9-12   u 7")
+            elif m[1]:
+                set_archived(chosen, m[1].lower() == "a")
+            else:
+                return open_session(chosen[0])
+    except (EOFError, KeyboardInterrupt):
+        print()
+
+
+if __name__ == "__main__":
+    main()

@@ -75,8 +75,6 @@
       "Read(~/.config/claude-cam/.credentials.json)",
       "Read(~/.dotfiles/keys)",
       "Read(//run/user/1000/**)",
-      "Read(**/.env)",
-      "Read(**/.env.*)",
       "Read(**/*.pem)",
       "Read(**/id_rsa*)",
       "Read(**/id_ed25519*)"
@@ -105,10 +103,13 @@
         "pypi.org",
         "files.pythonhosted.org",
         "registry.npmjs.org",
+        "leap.datalab-org.io",
+        "api.odbx.science",
         "registry.yarnpkg.com"
       ]
     },
     "filesystem": {
+      "allowRead": ["~/.cargo/bin/", "~/.local/share/uv"],
       "denyWrite": [
         "~/.dotfiles/.ansible.cfg",
         "~/.dotfiles/.ansible-navigator.yml",

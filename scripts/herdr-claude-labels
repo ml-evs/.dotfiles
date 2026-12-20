@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Label Claude Code panes in herdr's sidebar with what each session is doing now.
+"""Label Claude Code panes in herdr's sidebar with what each session is doing now, and sort
+them by last activity.
 
   herdr-claude-labels          keep labels up to date (run as a service)
   herdr-claude-labels --once   one pass, then print pane, label and Claude's own title
@@ -9,22 +10,28 @@ Haiku for a few words on what the newest messages are about, and reports them to
 pane's $topic token, shown by [ui.sidebar.agents] in config.toml. That is one small call after
 each turn (every couple of minutes during a long one); sessions with nothing new cost nothing.
 
+Also reports $age (time since the last message, e.g. 12m) and keeps the Agents list newest first.
+Covers every running herdr session, not just the default one.
+
 A name set with /rename wins until Claude's next recap. With nothing to go on, or if Haiku
 fails, the label is Claude's own title. Session names, transcripts and panes are never modified.
 """
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
 from collections import deque
+from datetime import datetime
 from pathlib import Path
 
 POLL_SECONDS = 5
 RETRY_SECONDS = 600
 BUSY_SECONDS = 120  # how often to relabel during a turn
 MAX_LABEL = 24
+REPORT_SECONDS = 60  # refresh ages at least this often; they expire if this service stops
 CLAUDE = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
 CACHE = Path.home() / ".cache/herdr-claude-labels.json"
 PROMPT = """You label coding sessions for a very narrow sidebar. The message is the tail of one \
@@ -45,6 +52,56 @@ def run(*cmd, **kw):
 def herdr(*args):
     out = run("herdr", *args, timeout=10)
     return json.loads(out)["result"] if out.strip() else {}
+
+
+def herdr_sockets():
+    return [s["socket_path"] for s in json.loads(run("herdr", "session", "list", "--json",
+            timeout=10))["sessions"] if s["running"]]  # fmt: skip
+
+
+def herdr_api(method, params):
+    """For methods the herdr CLI doesn't offer. Talks to the session being updated."""
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(5)
+        s.connect(os.environ["HERDR_SOCKET_PATH"])
+        s.sendall(json.dumps({"id": "claude-labels", "method": method, "params": params}).encode() + b"\n")
+        with s.makefile() as fh:
+            reply = json.loads(fh.readline())
+    if "error" in reply:
+        raise OSError(f"{method}: {reply['error']}")
+
+
+_reported = {}  # (socket, pane or "view") -> (value, when)
+
+
+def is_due(key, value):
+    """Whether value is new for this key, or was last sent a while ago."""
+    key, now = (os.environ["HERDR_SOCKET_PATH"], key), time.time()
+    old, when = _reported.get(key, (None, 0))
+    if old == value and now - when < REPORT_SECONDS:
+        return False
+    _reported[key] = (value, now)
+    return True
+
+
+def age(when):
+    seconds = max(0, time.time() - when)
+    for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
+        if seconds >= size:
+            return f"{int(seconds // size)}{unit}"
+    return "now"
+
+
+def report_activity(pane, sid):
+    t = transcript(sid) if sid else None
+    if not t or not t.active:
+        return ""
+    shown, order = age(t.active), f"{int(t.active):012d}"
+    if is_due(pane, (shown, order)):
+        run("herdr", "pane", "report-metadata", pane, "--source", "claude-activity",
+            "--ttl-ms", str(REPORT_SECONDS * 3000), "--token", f"age={shown}",
+            "--token", f"last_active={order}", timeout=10)  # fmt: skip
+    return shown
 
 
 def read_json(path, default=None):
@@ -89,6 +146,7 @@ class Transcript:
         self.path, self.offset = path, 0
         self.tail = deque(maxlen=10)  # newest messages, as text
         self.seen = None  # id of the newest one
+        self.active = None  # when the newest message or tool result was written
         self.name = self.override = None  # last /rename, and whether it still applies
 
     def refresh(self):
@@ -118,6 +176,8 @@ class Transcript:
         elif kind in ("user", "assistant"):
             if d.get("isMeta") or d.get("isSidechain") or d.get("isCompactSummary"):
                 return
+            if d.get("timestamp"):
+                self.active = datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).timestamp()
             who, text = kind, d["message"]["content"]
             if not isinstance(text, str):
                 text = " ".join(b["text"] for b in text if b.get("type") == "text")
@@ -184,7 +244,7 @@ def label_for(sid, title, busy, cache, not_before):
 
 
 def update(cache, not_before):
-    """One pass. Returns rows of (pane, label, title)."""
+    """One pass over one herdr session. Returns rows of (pane, age, label, title)."""
     rows, sessions = [], live_sessions()
     busy = {s["sessionId"] for s in sessions if s.get("status") == "busy"}
     for a in herdr("agent", "list")["agents"]:
@@ -198,9 +258,28 @@ def update(cache, not_before):
             if (a.get("tokens") or {}).get("topic") != label:
                 run("herdr", "pane", "report-metadata", pane, "--source", "claude-labels",
                     "--token", f"topic={label}", timeout=10)  # fmt: skip
+            shown = report_activity(pane, sid)
         except subprocess.CalledProcessError:
             continue  # the pane closed while we were working
-        rows.append((pane, label, title))
+        rows.append((pane, shown, label, title))
+    if rows and is_due("view", "recent"):
+        herdr_api("agent.view.set", {
+            "source": "claude-activity", "label": "recent",
+            "sort": [{"field": {"token": "last_active"}, "order": "desc"}],
+        })  # fmt: skip
+    return rows
+
+
+def update_all(cache, not_before):
+    """One pass over every running herdr session; one failing doesn't stop the others."""
+    rows = []
+    os.environ.pop("HERDR_SESSION", None)
+    for path in herdr_sockets():
+        os.environ["HERDR_SOCKET_PATH"] = path
+        try:
+            rows += update(cache, not_before)
+        except (subprocess.SubprocessError, OSError, ValueError, KeyError) as e:
+            print(f"{path}: {e}", file=sys.stderr, flush=True)
     return rows
 
 
@@ -210,12 +289,12 @@ def main():
     CACHE.parent.mkdir(exist_ok=True)
     cache, not_before = read_json(CACHE, {}), {}
     if sys.argv[1:]:
-        for pane, label, title in update(cache, not_before):
-            print(f"{pane:8} {label:26} {title}")
+        for pane, shown, label, title in update_all(cache, not_before):
+            print(f"{pane:8} {shown:>4} {label:26} {title}")
         return
     while True:
         try:
-            update(cache, not_before)
+            update_all(cache, not_before)
         except (subprocess.SubprocessError, OSError, ValueError, KeyError) as e:
             # herdr not running, or a pane closed mid-pass
             print(f"pass failed: {e}", file=sys.stderr, flush=True)
