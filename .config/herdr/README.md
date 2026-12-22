@@ -33,6 +33,13 @@ at, from its own `config.toml`, including when viewing sessions on another machi
   `cs --archived` lists those. Archiving only hides sessions from `cs`, and is kept per machine in
   `~/.local/state/cs/archived.json`. `cs --gather 3` collects the last 3 days of sessions into one
   workspace of named tabs.
+- **Slow shell commands** (over 10 seconds) show up in the agent list through the
+  [herdr-ohmyzsh](https://github.com/robbyrussell/herdr-ohmyzsh) plugin. The wrapper in
+  `zshrc.global` adds the command, exit code, duration and finish time, and lets them sort with the
+  Claude sessions. They are reported as the agent "letta", because herdr removes unknown agents as
+  soon as the prompt returns. Entries clear at the next command in that pane. Programs in `HERDR_OMZ_IGNORE` are skipped, `python` among them.
+- **`hpin [name]`** keeps the current terminal in the agent list and shows its last command, however
+  quick. `hunpin` removes it.
 - **Notifications**: `delivery = "system"` goes through `notify-send`, and dunst's `[herdr]` rule
   plays the PDA chime. A shared stack tag keeps only the latest popup. `claude/hooks/notify-stop.sh`
   stays quiet inside herdr, so there is one chime. herdr doesn't notify for the active tab.
@@ -66,6 +73,7 @@ u=~/.config/systemd/user/herdr-claude-labels.service
 systemctl --user daemon-reload
 systemctl --user enable --now herdr-claude-labels
 herdr integration status   # claude should be "current"
+herdr plugin install robbyrussell/herdr-ohmyzsh
 ```
 
 Views them: link `~/.config/herdr` and `~/.config/dunst` to this repo, then `dunstctl reload`.

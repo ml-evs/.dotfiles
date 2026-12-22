@@ -1,9 +1,93 @@
 HYPHEN_INSENSITIVE="true"
 DISABLE_UNTRACKED_FILES_DIRTY="true"
 GIT_LFS_SKIP_SMUDGE=1
-plugins=(git z ssh)
+plugins=(git z ssh herdr)
 setopt extendedglob
 source $ZSH/oh-my-zsh.sh
+HERDR_OMZ_IGNORE+=(cs claude-cam)
+
+# The herdr plugin reports slow commands to herdr's agent list by running $_herdr_omz_bin. Going
+# through this function adds what the sidebar shows for them ($cmd, $failed, $result; see
+# .config/herdr/config.toml) and $last_active, which the list is sorted by. Without $last_active
+# they would sit below every Claude session.
+# They are reported as "letta", an agent herdr knows and I don't use: herdr removes agents it doesn't
+# know a second after the prompt returns, so finished commands would vanish. It also allows a
+# separate sidebar row. Entries stay until the next command in that pane.
+if (( $+functions[_herdr_omz_preexec] )); then
+    typeset -g _herdr_real_bin=$_herdr_omz_bin
+    HERDR_OMZ_IGNORE+=(hpin hunpin)
+    function _herdr_shell_report {
+        if [[ $_HERDR_PIN == "$HERDR_PANE_ID "* ]]; then
+            # pinned: keep the entry between commands, and still only notify about slow ones
+            [[ "$1 $2" == "pane release-agent" ]] && return 0
+            [[ "$1 $2" == "notification show" && "$*" == (#b)*', took '(<->)s* ]] &&
+                (( match[1] < _herdr_pin_threshold )) && return 0
+        fi
+        local cmd msg at state now
+        local -a args tokens match mbegin mend
+        args=("$@")
+        [[ "$1 $2" == pane\ (report|release)-agent ]] && args[$(( ${args[(ie)--agent]} + 1 ))]=letta
+        if [[ "$1 $2" == "pane report-agent" ]]; then
+            state=${@[$(( ${@[(ie)--state]} + 1 ))]}
+            msg=${@[$(( ${@[(ie)--message]} + 1 ))]}
+            now=$EPOCHSECONDS
+            if [[ $state == working ]]; then
+                cmd=$msg
+                (( _herdr_omz_start )) && now=${_herdr_omz_start%.*}
+                strftime -s at %H:%M $now
+                tokens=(--token "result=since $at" --clear-token failed)
+            elif [[ $msg == (#b)(*)' (exit '(<->)', took '(*)')' ]]; then
+                cmd=$match[1]
+                strftime -s at %H:%M $now
+                tokens=(--token "result=$match[3] · $at")
+                if (( match[2] )); then
+                    tokens+=(--token "failed=exit $match[2]")
+                else
+                    tokens+=(--clear-token failed)
+                fi
+            fi
+            cmd=${${cmd//[[:cntrl:]]/ }[1,80]}
+            (( $#tokens )) && "$_herdr_real_bin" pane report-metadata "$3" --source shell-commands \
+                --agent letta --display-agent "$cmd" --token "cmd=$cmd" --token "last_active=${(l:12::0:)now}" "${tokens[@]}" >/dev/null 2>&1
+        elif [[ "$1 $2" == "pane release-agent" ]]; then
+            "$_herdr_real_bin" pane report-metadata "$3" --source shell-commands \
+                --agent letta --clear-display-agent --clear-token cmd --clear-token result \
+                --clear-token failed --clear-token last_active >/dev/null 2>&1
+        fi
+        "$_herdr_real_bin" "${args[@]}"
+    }
+    _herdr_omz_bin=_herdr_shell_report
+
+    # hpin [name]: keep this terminal in the agent list, showing its last command, quick ones
+    # included. hunpin: take it out again. Exported so that the pin survives `exec zsh`; it names the
+    # pane so that it can't leak into another one.
+    typeset -g _herdr_pin_threshold=$HERDR_OMZ_THRESHOLD
+    function hpin {
+        local at REPLY name="$*"
+        [[ -z $name && $_HERDR_PIN == "$HERDR_PANE_ID "* ]] && name=${_HERDR_PIN#* }
+        export _HERDR_PIN="$HERDR_PANE_ID $name"
+        HERDR_OMZ_THRESHOLD=0
+        strftime -s at %H:%M $EPOCHSECONDS
+        local -a label=(--clear-token name)
+        [[ -n $name ]] && label=(--token "name=$name")
+        "$_herdr_real_bin" pane report-metadata "$HERDR_PANE_ID" --source shell-commands \
+            --agent letta --display-agent "${name:-${(D)PWD}}" "${label[@]}" --token "cmd=${(D)PWD}" \
+            --token "result=$at" --token "last_active=${(l:12::0:)EPOCHSECONDS}" --clear-token failed >/dev/null &&
+            _herdr_omz_seq && "$_herdr_real_bin" pane report-agent "$HERDR_PANE_ID" --source ohmyzsh \
+                --agent letta --state idle --seq $REPLY >/dev/null
+    }
+    function hunpin {
+        local REPLY
+        unset _HERDR_PIN
+        HERDR_OMZ_THRESHOLD=$_herdr_pin_threshold
+        _herdr_omz_registered=0
+        "$_herdr_real_bin" pane report-metadata "$HERDR_PANE_ID" --source shell-commands --clear-token name >/dev/null
+        _herdr_omz_seq
+        _herdr_shell_report pane release-agent "$HERDR_PANE_ID" --source ohmyzsh --agent letta --seq $REPLY >/dev/null
+    }
+    # after `exec zsh`, which would otherwise be left showing as still running
+    [[ $_HERDR_PIN == "$HERDR_PANE_ID "* ]] && hpin
+fi
 #[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
 # Example aliases
 #

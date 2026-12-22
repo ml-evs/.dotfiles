@@ -68,9 +68,6 @@ sidebar_max_width = 60
 rows = [["state_icon", "workspace"]]
 
 # The machine is shown on Claude rows below only when it isn't this one.
-# Agent rows: lead with what the agent is doing (Claude Code sets the terminal title to its
-# own summary of the session; _stripped drops the spinner glyph). No machine ("Local"),
-# agent kind ("Claude") or tab name (never set by hand, so meaningless).
 [ui.sidebar.agents]
 rows = [["state_icon", "terminal_title_stripped"], ["workspace"]]
 
@@ -82,6 +79,9 @@ rows = [["state_icon", "terminal_title_stripped"], ["workspace"]]
 #   is the same for every agent. claude/hooks/herdr-repo-token.sh reports what it's touching.
 [ui.sidebar.agents.rows_by_agent]
 claude = [["state_icon", "$topic"], ["$age", { token = "machine", fg = "#bb9af7", rules = [{ equals = "Local", hide = true }] }, { token = "$repo", fg = "#7aa2f7" }, { token = "$branch", dim = true }]]
+# Slow shell commands, which zshrc.global reports as "letta" (it explains why): the command, then
+# exit code if it failed, duration and finish time.
+letta = [["state_icon", "$name", "$cmd"], [{ token = "$failed", fg = "#f7768e" }, "$result", { token = "machine", fg = "#bb9af7", rules = [{ equals = "Local", hide = true }] }]]
 
 [ui.toast]
 # via notify-send, so dunst plays the PDA chime ([herdr] rule in .config/dunst/dunstrc)
